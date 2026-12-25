@@ -90,8 +90,8 @@
         <ResourceBaseClass Value="Form"/>
         <UnitName Value="Unit1"/>
         <IsVisibleTab Value="True"/>
-        <TopLine Value="1233"/>
-        <CursorPos X="11" Y="1259"/>
+        <TopLine Value="1237"/>
+        <CursorPos X="27" Y="1254"/>
         <ExtraEditorCount Value="1"/>
         <ExtraEditor1>
           <EditorIndex Value="-1"/>
@@ -99,7 +99,6 @@
           <TopLine Value="335"/>
           <CursorPos X="2" Y="411"/>
         </ExtraEditor1>
-        <ComponentState Value="1"/>
         <UsageCount Value="223"/>
         <Loaded Value="True"/>
         <LoadedDesigner Value="True"/>
@@ -172,123 +171,123 @@
     <JumpHistory HistoryIndex="29">
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1711" Column="42" TopLine="1686"/>
+        <Caret Line="18" Column="31" TopLine="6"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="246" TopLine="230"/>
+        <Caret Line="54" Column="22" TopLine="40"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="596" TopLine="579"/>
+        <Caret Line="229" Column="43" TopLine="200"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1696" Column="12" TopLine="1678"/>
+        <Caret Line="572" Column="20" TopLine="557"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="207" Column="7" TopLine="190"/>
+        <Caret Line="1734" Column="24" TopLine="1722"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="376" Column="53" TopLine="365"/>
+        <Caret Line="870" Column="41" TopLine="860"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1360" Column="18" TopLine="1331"/>
+        <Caret Line="572" Column="13" TopLine="563"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1473" Column="24" TopLine="1444"/>
+        <Caret Line="1799" Column="28" TopLine="1790"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1481" Column="22" TopLine="1452"/>
+        <Caret Line="28" Column="18" TopLine="6"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1491" Column="24" TopLine="1462"/>
+        <Caret Line="61" Column="23" TopLine="52"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1649" Column="16" TopLine="1635"/>
+        <Caret Line="214" Column="31" TopLine="200"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="256" Column="21" TopLine="229"/>
+        <Caret Line="1125" Column="19" TopLine="1094"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1361" Column="19" TopLine="1332"/>
+        <Caret Line="1136" Column="14" TopLine="1106"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1474" Column="25" TopLine="1445"/>
+        <Caret Line="1754" Column="5" TopLine="1719"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1482" Column="23" TopLine="1453"/>
+        <Caret Line="1849" Column="28" TopLine="1834"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1492" Column="25" TopLine="1463"/>
+        <Caret Line="1874" Column="33" TopLine="1856"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1726" Column="15" TopLine="1717"/>
+        <Caret Line="1885" Column="23" TopLine="1865"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="848" Column="14" TopLine="834"/>
+        <Caret Line="211" Column="7" TopLine="193"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1899" Column="17" TopLine="1890"/>
+        <Caret Line="1586" Column="36" TopLine="1576"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1901" Column="23" TopLine="1890"/>
+        <Caret Line="170" Column="15" TopLine="143"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="670" Column="26" TopLine="646"/>
+        <Caret Line="153" Column="8" TopLine="134"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="791" Column="13" TopLine="761"/>
+        <Caret Line="998" TopLine="962"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="877" Column="32" TopLine="866"/>
+        <Caret Line="976" Column="24" TopLine="964"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="981" Column="16" TopLine="968"/>
+        <Caret Line="1005" Column="113" TopLine="975"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="967" Column="13" TopLine="959"/>
+        <Caret Line="1900" Column="18" TopLine="1870"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="1249" Column="25" TopLine="1232"/>
+        <Caret Line="33" Column="12" TopLine="20"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="900" Column="28" TopLine="885"/>
+        <Caret Line="91" Column="15" TopLine="82"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="85" Column="22" TopLine="67"/>
+        <Caret Line="1010" Column="19" TopLine="995"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="791" Column="15" TopLine="761"/>
+        <Caret Line="1949" Column="13" TopLine="1936"/>
       </Position>
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="899" Column="21" TopLine="887"/>
+        <Caret Line="1326" Column="19" TopLine="1314"/>
       </Position>
     </JumpHistory>
     <RunParams>

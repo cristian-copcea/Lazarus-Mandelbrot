@@ -4,8 +4,8 @@ object Form1: TForm1
   Top = 210
   Width = 1268
   Caption = 'Fractals'
-  ClientHeight = 0
-  ClientWidth = 0
+  ClientHeight = 819
+  ClientWidth = 1268
   DefaultMonitor = dmMainForm
   DesignTimePPI = 120
   Icon.Data = {
@@ -1753,10 +1753,30 @@ object Form1: TForm1
           BorderSpacing.Top = 2
           BevelColor = clBlue
           Caption = 'Mandelbrot set'
+          ClientHeight = 29
+          ClientWidth = 456
           Font.Color = clBlue
           Font.Style = [fsBold]
           ParentFont = False
           TabOrder = 1
+          object MSSAACheckBox: TCheckBox
+            Left = 303
+            Height = 24
+            Hint = 'Check this box to apply Adaptive Supersampling Anti-Aliasing '
+            Top = 3
+            Width = 125
+            Anchors = [akTop]
+            Caption = 'Supersampling'
+            Color = clDefault
+            Font.Color = clBlue
+            Font.Style = [fsBold]
+            ParentColor = False
+            ParentFont = False
+            ParentShowHint = False
+            ShowHint = True
+            TabOrder = 0
+            OnChange = MSSAACheckBoxChange
+          end
         end
         object Panel10: TPanel
           Left = 2
@@ -2146,10 +2166,30 @@ object Form1: TForm1
           Align = alTop
           BevelColor = clRed
           Caption = 'Julia set'
+          ClientHeight = 29
+          ClientWidth = 458
           Font.Color = clRed
           Font.Style = [fsBold]
           ParentFont = False
           TabOrder = 1
+          object MSSAACheckBox1: TCheckBox
+            Left = 303
+            Height = 24
+            Hint = 'Check this box to apply Adaptive Supersampling Anti-Aliasing '
+            Top = 3
+            Width = 125
+            Anchors = [akTop]
+            Caption = 'Supersampling'
+            Color = clDefault
+            Font.Color = clBlue
+            Font.Style = [fsBold]
+            ParentColor = False
+            ParentFont = False
+            ParentShowHint = False
+            ShowHint = True
+            TabOrder = 0
+            OnChange = MSSAACheckBoxChange
+          end
         end
         object Panel13: TPanel
           Left = 1

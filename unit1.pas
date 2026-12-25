@@ -32,6 +32,7 @@ type
     SaveZoom:      integer;    // zoom multiplier when saving an image
     Pallette:      integer;    // color palette
     MaxIterations: integer;    // max iterations for divergence
+    SSAA:          Boolean;    // 2x2 Supersampling Anti-Aliasing
   end;
 
   TJInitParam = record
@@ -46,6 +47,7 @@ type
     MoveY:          TDDouble;
     jmaxiterations: integer;   // max iterations for divergence
     Pallette:       integer;   // color palette
+    SSAA:           Boolean;   // 2x2 Adaptive Supersampling Anti-Aliasing
   end;
 
    { TMyMandelbrotThread }
@@ -74,6 +76,7 @@ type
     property MaxIterations:   integer  read fMInitParam.MaxIterations write fMInitParam.MaxIterations;
     property SaveZoom:        integer  read fMInitParam.SaveZoom      write fMInitParam.SaveZoom;
     property Pallette:        integer  read fMInitParam.Pallette      write fMInitParam.Pallette;
+    property SSAA:            Boolean  read fMInitParam.SSAA          write fMInitParam.SSAA;
     property ThreadNumber:    integer  read fThreadNumber             write fThreadNumber;
     property ForceTerminate:  boolean  read fForceTerminate           write fForceTerminate;
     property ProgressPercent: integer  read fProgressPercent;
@@ -106,6 +109,7 @@ type
     property MoveY:           TDDouble read fJInitParam.MoveY          write fJInitParam.MoveY;
     property jmaxiterations:  integer  read fJInitParam.jmaxiterations write fJInitParam.jmaxiterations;
     property Pallette:        integer  read fJInitParam.Pallette       write fJInitParam.Pallette;
+    property SSAA:            Boolean  read fJInitParam.SSAA           write fJInitParam.SSAA;
     property ThreadNumber:    integer  read fThreadNumber              write fThreadNumber;
     property ForceTerminate:  boolean  read fForceTerminate            write fForceTerminate;
     property ProgressPercent: integer  read fProgressPercent;
@@ -116,6 +120,7 @@ type
   TForm1 = class(TForm)
     BitBtn2: TBitBtn;
     BitBtn3: TBitBtn;
+    MSSAACheckBox: TCheckBox;
     ColorDialog1: TColorDialog;
     Edit1: TEdit;
     ImageList1: TImageList;
@@ -146,6 +151,7 @@ type
     JX2Label: TLabel;
     Label31: TLabel;
     Label32: TLabel;
+    MSSAACheckBox1: TCheckBox;
     MZoomLabel: TLabel;
     JDivergenceLabel: TLabel;
     Label35: TLabel;
@@ -181,6 +187,7 @@ type
     UpDown1: TUpDown;
     procedure BitBtn2Click(Sender: TObject);
     procedure BitBtn3Click(Sender: TObject);
+    procedure MSSAACheckBoxChange(Sender: TObject);
     procedure Edit1Change(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
     procedure FormCreate(Sender: TObject);
@@ -213,7 +220,7 @@ type
     Saving: boolean;                   // the software is saving an image
     ASaveZoom: integer;                // zoom used for the saved image
     ThreadsDone: boolean;              // all threads terminated their job
-    TimerSet: (J, M);                  // needed to properly write the time elapsed for M or J
+    TimerSet: (tsJulia, tsMandelbrot); // needed to properly write the time elapsed for MSSAACheckBox or J
     VisibleControlPanel: boolean;
 
     // Mandelbrot specific variables
@@ -575,6 +582,7 @@ begin
   Self.ThreadNumber     := ParamThreadNumber;
   Self.fForceTerminate  := False;
   Self.fProgressPercent := 0;
+  Self.SSAA := MInitRecord.SSAA;
   if not CreateSuspended then
     Self.Start;
 end;
@@ -604,16 +612,28 @@ procedure TMyMandelbrotThread.DoMandelBrot;
 const
   escaperadius = 2.0;
   er2          = escaperadius * escaperadius;
+  SUB_OFFSETS  : array[0..3] of Double = (0.25, 0.75, 0.25, 0.75);
+  SUB_OFFSETS_Y: array[0..3] of Double = (0.25, 0.25, 0.75, 0.75);
+
+  function ColorsEqual(const A, B: TBGR): Boolean; inline;
+  begin
+    Result := (A.B = B.B) and (A.G = B.G) and (A.R = B.R);
+  end;
+
 var
   localix, localiy     : integer;
+  subIdx               : integer;
   chunkHeight          : int64;
+  totalSteps           : int64;
   cx, cy               : Double;
+  subCx, subCy         : Double;
   cy2, dx, q           : Double;
   pixelwidth           : Double;
   pixelheight          : Double;
   zx, zy               : Double;
   zx2, zy2             : Double;
   cxDD, cyDD           : TDDouble;
+  subCxDD, subCyDD     : TDDouble;
   pixelwidthDD         : TDDouble;
   pixelheightDD        : TDDouble;
   zxDD, zyDD           : TDDouble;
@@ -621,8 +641,13 @@ var
   useDoubleDouble      : Boolean;
   iteration            : integer;
   maxiteration         : integer;
-  rowPtr               : PBGR;
+  rowPtr, prevRow, nextRow: PBGR;
+  edgeMask             : array of Boolean;
+  curCol               : TBGR;
+  isEdge               : Boolean;
   LUT                  : TBGRPalette;
+  sampleBGR            : TBGR;
+  sumR, sumG, sumB     : Integer;
 begin
   Self.fmyiymin := (Self.Fiymax * Self.ThreadNumber) div Self.CPU;
   Self.fmyiymax := (Self.Fiymax * (Self.ThreadNumber + 1)) div Self.CPU;
@@ -646,8 +671,19 @@ begin
 
   useDoubleDouble := (Abs(pixelwidth) < 1e-12) or (Abs(pixelheight) < 1e-12);
 
+  if Self.SSAA then
+  begin
+    totalSteps := chunkHeight * 2;
+    SetLength(edgeMask, Self.Fixmax);
+  end
+  else
+    totalSteps := chunkHeight;
+
   if not useDoubleDouble then
   begin
+    // =========================================================================
+    // PASS 1: Fast 1x base render for all rows in this thread's chunk
+    // =========================================================================
     for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
@@ -657,7 +693,6 @@ begin
       cy2 := cy * cy;
 
       rowPtr := Form1.RowPointers[localiy];
-
 
       for localix := 0 to Self.Fixmax - 1 do
       begin
@@ -696,12 +731,115 @@ begin
         rowPtr[localix] := LUT[iteration];
       end;
 
-      InterlockedExchange(fProgressPercent, (100 * (localiy - Self.fmyiymin + 1)) div chunkHeight);
-      InterlockedIncrement(Form1.CompletedRows);
+      InterlockedExchange(fProgressPercent, (100 * (localiy - Self.fmyiymin + 1)) div totalSteps);
+      if not Self.SSAA then
+        InterlockedIncrement(Form1.CompletedRows);
+    end;
+
+    // =========================================================================
+    // PASS 2 (Adaptive SSAA): Supersample ONLY edge pixels where neighbors differ
+    // =========================================================================
+    if Self.SSAA then
+    begin
+      for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
+      begin
+        if Self.fForceTerminate then Exit;
+
+        rowPtr := Form1.RowPointers[localiy];
+        if localiy > Self.fmyiymin then
+          prevRow := Form1.RowPointers[localiy - 1]
+        else
+          prevRow := nil;
+        if localiy < Self.fmyiymax - 1 then
+          nextRow := Form1.RowPointers[localiy + 1]
+        else
+          nextRow := nil;
+
+        // Detect edge pixels before modifying rowPtr so neighbor checks stay clean
+        for localix := 0 to Self.Fixmax - 1 do
+        begin
+          if (prevRow = nil) or (nextRow = nil) or (localix = 0) or (localix = Self.Fixmax - 1) then
+            isEdge := True
+          else
+          begin
+            curCol := rowPtr[localix];
+            isEdge := (not ColorsEqual(curCol, rowPtr[localix - 1])) or
+                      (not ColorsEqual(curCol, rowPtr[localix + 1])) or
+                      (not ColorsEqual(curCol, prevRow[localix])) or
+                      (not ColorsEqual(curCol, nextRow[localix]));
+          end;
+          edgeMask[localix] := isEdge;
+        end;
+
+        cy := DDToDouble(Self.Fcymin) + localiy * pixelheight;
+
+        for localix := 0 to Self.Fixmax - 1 do
+        begin
+          if not edgeMask[localix] then
+            Continue; // Skip flat interior / uniform region!
+
+          if Self.fForceTerminate then Exit;
+
+          cx := DDToDouble(Self.Fcxmin) + localix * pixelwidth;
+          sumR := 0;
+          sumG := 0;
+          sumB := 0;
+
+          for subIdx := 0 to 3 do
+          begin
+            subCx := cx + SUB_OFFSETS[subIdx] * pixelwidth;
+            subCy := cy + SUB_OFFSETS_Y[subIdx] * pixelheight;
+            cy2 := subCy * subCy;
+
+            dx := subCx + 1.0;
+            if (dx * dx + cy2) < 0.0625 then
+              iteration := maxiteration
+            else
+            begin
+              dx := subCx - 0.25;
+              q := dx * dx + cy2;
+              if (q * (q + dx)) < (0.25 * cy2) then
+                iteration := maxiteration
+              else
+              begin
+                zx  := 0.0;
+                zy  := 0.0;
+                zx2 := 0.0;
+                zy2 := 0.0;
+                iteration := 0;
+
+                while (iteration < maxiteration) and (zx2 + zy2 < er2) do
+                begin
+                  zy  := 2.0 * zx * zy + subCy;
+                  zx  := zx2 - zy2 + subCx;
+                  zx2 := zx * zx;
+                  zy2 := zy * zy;
+                  Inc(iteration);
+                end;
+              end;
+            end;
+
+            sampleBGR := LUT[iteration];
+            Inc(sumR, sampleBGR.R);
+            Inc(sumG, sampleBGR.G);
+            Inc(sumB, sampleBGR.B);
+          end;
+
+          rowPtr[localix].R := Byte(sumR shr 2);
+          rowPtr[localix].G := Byte(sumG shr 2);
+          rowPtr[localix].B := Byte(sumB shr 2);
+        end;
+
+        InterlockedExchange(fProgressPercent, (100 * (chunkHeight + (localiy - Self.fmyiymin + 1))) div totalSteps);
+        InterlockedIncrement(Form1.CompletedRows);
+      end;
     end;
   end
   else
   begin
+    // =========================================================================
+    // PASS 1 (128-bit TDDouble): Fast 1x base render
+    // =========================================================================
     for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
@@ -711,7 +849,6 @@ begin
       cy2 := cy * cy;
 
       rowPtr := Form1.RowPointers[localiy];
-
 
       for localix := 0 to Self.Fixmax - 1 do
       begin
@@ -751,8 +888,109 @@ begin
         rowPtr[localix] := LUT[iteration];
       end;
 
-      InterlockedExchange(fProgressPercent, (100 * (localiy - Self.fmyiymin + 1)) div chunkHeight);
-      InterlockedIncrement(Form1.CompletedRows);
+      InterlockedExchange(fProgressPercent, (100 * (localiy - Self.fmyiymin + 1)) div totalSteps);
+      if not Self.SSAA then
+        InterlockedIncrement(Form1.CompletedRows);
+    end;
+
+    // =========================================================================
+    // PASS 2 (128-bit Adaptive SSAA): Supersample ONLY edge pixels
+    // =========================================================================
+    if Self.SSAA then
+    begin
+      for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
+      begin
+        if Self.fForceTerminate then Exit;
+
+        rowPtr := Form1.RowPointers[localiy];
+        if localiy > Self.fmyiymin then
+          prevRow := Form1.RowPointers[localiy - 1]
+        else
+          prevRow := nil;
+        if localiy < Self.fmyiymax - 1 then
+          nextRow := Form1.RowPointers[localiy + 1]
+        else
+          nextRow := nil;
+
+        for localix := 0 to Self.Fixmax - 1 do
+        begin
+          if (prevRow = nil) or (nextRow = nil) or (localix = 0) or (localix = Self.Fixmax - 1) then
+            isEdge := True
+          else
+          begin
+            curCol := rowPtr[localix];
+            isEdge := (not ColorsEqual(curCol, rowPtr[localix - 1])) or
+                      (not ColorsEqual(curCol, rowPtr[localix + 1])) or
+                      (not ColorsEqual(curCol, prevRow[localix])) or
+                      (not ColorsEqual(curCol, nextRow[localix]));
+          end;
+          edgeMask[localix] := isEdge;
+        end;
+
+        cyDD := DDAdd(Self.Fcymin, DDMulDouble(pixelheightDD, localiy));
+
+        for localix := 0 to Self.Fixmax - 1 do
+        begin
+          if not edgeMask[localix] then
+            Continue;
+
+          if Self.fForceTerminate then Exit;
+
+          cxDD := DDAdd(Self.Fcxmin, DDMulDouble(pixelwidthDD, localix));
+          sumR := 0;
+          sumG := 0;
+          sumB := 0;
+
+          for subIdx := 0 to 3 do
+          begin
+            subCxDD := DDAdd(cxDD, DDMulDouble(pixelwidthDD, SUB_OFFSETS[subIdx]));
+            subCyDD := DDAdd(cyDD, DDMulDouble(pixelheightDD, SUB_OFFSETS_Y[subIdx]));
+            cx := DDToDouble(subCxDD);
+            cy := DDToDouble(subCyDD);
+            cy2 := cy * cy;
+
+            dx := cx + 1.0;
+            if (dx * dx + cy2) < 0.0625 then
+              iteration := maxiteration
+            else
+            begin
+              dx := cx - 0.25;
+              q := dx * dx + cy2;
+              if (q * (q + dx)) < (0.25 * cy2) then
+                iteration := maxiteration
+              else
+              begin
+                zxDD  := DDFromDouble(0.0);
+                zyDD  := DDFromDouble(0.0);
+                zx2DD := DDFromDouble(0.0);
+                zy2DD := DDFromDouble(0.0);
+                iteration := 0;
+
+                while (iteration < maxiteration) and ((zx2DD.hi + zy2DD.hi) < er2) do
+                begin
+                  zyDD  := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), subCyDD);
+                  zxDD  := DDAdd(DDSub(zx2DD, zy2DD), subCxDD);
+                  zx2DD := DDSqr(zxDD);
+                  zy2DD := DDSqr(zyDD);
+                  Inc(iteration);
+                end;
+              end;
+            end;
+
+            sampleBGR := LUT[iteration];
+            Inc(sumR, sampleBGR.R);
+            Inc(sumG, sampleBGR.G);
+            Inc(sumB, sampleBGR.B);
+          end;
+
+          rowPtr[localix].R := Byte(sumR shr 2);
+          rowPtr[localix].G := Byte(sumG shr 2);
+          rowPtr[localix].B := Byte(sumB shr 2);
+        end;
+
+        InterlockedExchange(fProgressPercent, (100 * (chunkHeight + (localiy - Self.fmyiymin + 1))) div totalSteps);
+        InterlockedIncrement(Form1.CompletedRows);
+      end;
     end;
   end;
 
@@ -760,6 +998,8 @@ begin
   if not Self.fForceTerminate then
     Self.Synchronize(@ThreadFinished);
 end;
+
+
 
 
 { TMyJuliaThread }
@@ -780,6 +1020,7 @@ begin
   Self.Fixmax           := JInitRecord.Fixmax;
   Self.Fiymax           := JInitRecord.Fiymax;
   Self.ThreadNumber     := ParamThreadNumber;
+  Self.SSAA             := JInitRecord.SSAA;
   Self.fForceTerminate  := False;
   Self.fProgressPercent := 0;
   if not CreateSuspended then
@@ -800,23 +1041,38 @@ begin
   Form1.OnRenderThreadDone;
 end;
 procedure TMyJuliaThread.DoJulia;
+const
+  SUB_OFFSETS  : array[0..3] of Double = (0.25, 0.75, 0.25, 0.75);
+  SUB_OFFSETS_Y: array[0..3] of Double = (0.25, 0.25, 0.75, 0.75);
+
+  function ColorsEqual(const A, B: TBGR): Boolean; inline;
+  begin
+    Result := (A.B = B.B) and (A.G = B.G) and (A.R = B.R);
+  end;
+
 var
-  jzx, jzy, tmp     : Double;
-  cx, cy            : Double;
-  x, y              : integer;
-  chunkHeight       : int64;
-  i                 : integer;
-  rowPtr            : PBGR;
-  invHalfZoomX      : Double;
-  invHalfZoomY      : Double;
-  halfFixmax        : Double;
-  halfFiymax        : Double;
-  zoomVal           : Double;
-  stepXDD, stepYDD  : TDDouble;
-  jzxDD, jzyDD      : TDDouble;
-  zx2DD, zy2DD      : TDDouble;
-  useDoubleDouble   : Boolean;
-  LUT               : TBGRPalette;
+  jzx, jzy, tmp        : Double;
+  cx, cy               : Double;
+  moveXVal, moveYVal   : Double;
+  x, y, subIdx         : integer;
+  chunkHeight          : int64;
+  totalSteps           : int64;
+  i                    : integer;
+  rowPtr, prevRow, nextRow: PBGR;
+  edgeMask             : array of Boolean;
+  curCol, sampleBGR    : TBGR;
+  isEdge               : Boolean;
+  sumR, sumG, sumB     : Integer;
+  invHalfZoomX         : Double;
+  invHalfZoomY         : Double;
+  halfFixmax           : Double;
+  halfFiymax           : Double;
+  zoomVal              : Double;
+  stepXDD, stepYDD     : TDDouble;
+  jzxDD, jzyDD         : TDDouble;
+  zx2DD, zy2DD         : TDDouble;
+  useDoubleDouble      : Boolean;
+  LUT                  : TBGRPalette;
 begin
   Self.fmyiymin := (Self.Fiymax * Self.ThreadNumber) div Self.CPU;
   Self.fmyiymax := (Self.Fiymax * (Self.ThreadNumber + 1)) div Self.CPU;
@@ -843,11 +1099,24 @@ begin
 
   LUT := BuildPaletteLUT(Self.jmaxiterations, Self.Pallette);
 
+  if Self.SSAA then
+  begin
+    totalSteps := chunkHeight * 2;
+    SetLength(edgeMask, Self.Fixmax);
+  end
+  else
+    totalSteps := chunkHeight;
+
   if not useDoubleDouble then
   begin
     cx := DDToDouble(Self.jcx);
     cy := DDToDouble(Self.jcy);
+    moveXVal := DDToDouble(Self.moveX);
+    moveYVal := DDToDouble(Self.moveY);
 
+    // =========================================================================
+    // PASS 1: Fast 1x base render
+    // =========================================================================
     for y := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
@@ -858,8 +1127,8 @@ begin
       begin
         if Self.fForceTerminate then Exit;
 
-        jzx := (x - halfFixmax) * invHalfZoomX + DDToDouble(Self.moveX);
-        jzy := (y - halfFiymax) * invHalfZoomY + DDToDouble(Self.moveY);
+        jzx := (x - halfFixmax) * invHalfZoomX + moveXVal;
+        jzy := (y - halfFiymax) * invHalfZoomY + moveYVal;
         i := 0;
 
         while (jzx * jzx + jzy * jzy < 4.0) and (i < Self.jmaxiterations) do
@@ -873,8 +1142,84 @@ begin
         rowPtr[x] := LUT[i];
       end;
 
-      InterlockedExchange(fProgressPercent, (100 * (y - Self.fmyiymin + 1)) div chunkHeight);
-      InterlockedIncrement(Form1.CompletedRows);
+      InterlockedExchange(fProgressPercent, (100 * (y - Self.fmyiymin + 1)) div totalSteps);
+      if not Self.SSAA then
+        InterlockedIncrement(Form1.CompletedRows);
+    end;
+
+    // =========================================================================
+    // PASS 2 (Adaptive SSAA): Supersample ONLY edge pixels where neighbors differ
+    // =========================================================================
+    if Self.SSAA then
+    begin
+      for y := Self.fmyiymin to Self.fmyiymax - 1 do
+      begin
+        if Self.fForceTerminate then Exit;
+
+        rowPtr := Form1.RowPointers[y];
+        if y > Self.fmyiymin then
+          prevRow := Form1.RowPointers[y - 1]
+        else
+          prevRow := nil;
+        if y < Self.fmyiymax - 1 then
+          nextRow := Form1.RowPointers[y + 1]
+        else
+          nextRow := nil;
+
+        for x := 0 to Self.Fixmax - 1 do
+        begin
+          if (prevRow = nil) or (nextRow = nil) or (x = 0) or (x = Self.Fixmax - 1) then
+            isEdge := True
+          else
+          begin
+            curCol := rowPtr[x];
+            isEdge := (not ColorsEqual(curCol, rowPtr[x - 1])) or
+                      (not ColorsEqual(curCol, rowPtr[x + 1])) or
+                      (not ColorsEqual(curCol, prevRow[x])) or
+                      (not ColorsEqual(curCol, nextRow[x]));
+          end;
+          edgeMask[x] := isEdge;
+        end;
+
+        for x := 0 to Self.Fixmax - 1 do
+        begin
+          if not edgeMask[x] then
+            Continue;
+
+          if Self.fForceTerminate then Exit;
+
+          sumR := 0;
+          sumG := 0;
+          sumB := 0;
+
+          for subIdx := 0 to 3 do
+          begin
+            jzx := ((x + SUB_OFFSETS[subIdx]) - halfFixmax) * invHalfZoomX + moveXVal;
+            jzy := ((y + SUB_OFFSETS_Y[subIdx]) - halfFiymax) * invHalfZoomY + moveYVal;
+            i := 0;
+
+            while (jzx * jzx + jzy * jzy < 4.0) and (i < Self.jmaxiterations) do
+            begin
+              tmp := jzx * jzx - jzy * jzy + cx;
+              jzy := 2.0 * jzx * jzy + cy;
+              jzx := tmp;
+              Inc(i);
+            end;
+
+            sampleBGR := LUT[i];
+            Inc(sumR, sampleBGR.R);
+            Inc(sumG, sampleBGR.G);
+            Inc(sumB, sampleBGR.B);
+          end;
+
+          rowPtr[x].R := Byte(sumR shr 2);
+          rowPtr[x].G := Byte(sumG shr 2);
+          rowPtr[x].B := Byte(sumB shr 2);
+        end;
+
+        InterlockedExchange(fProgressPercent, (100 * (chunkHeight + (y - Self.fmyiymin + 1))) div totalSteps);
+        InterlockedIncrement(Form1.CompletedRows);
+      end;
     end;
   end
   else
@@ -882,6 +1227,9 @@ begin
     stepXDD := DDDivDouble(DDFromDouble(4.0), zoomVal * Self.Fixmax);
     stepYDD := DDDivDouble(DDFromDouble(4.0), zoomVal * Self.Fiymax);
 
+    // =========================================================================
+    // PASS 1 (128-bit TDDouble): Fast 1x base render
+    // =========================================================================
     for y := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
@@ -895,7 +1243,7 @@ begin
         jzxDD := DDAdd(Self.moveX, DDMulDouble(stepXDD, x - halfFixmax));
         jzyDD := DDAdd(Self.moveY, DDMulDouble(stepYDD, y - halfFiymax));
         zx2DD := DDSqr(jzxDD);
-        zy2DD := DDSqr(jzyDD); // FIXED: was zyDD (uninitialized)
+        zy2DD := DDSqr(jzyDD);
         i := 0;
 
         while ((zx2DD.hi + zy2DD.hi) < 4.0) and (i < Self.jmaxiterations) do
@@ -910,8 +1258,87 @@ begin
         rowPtr[x] := LUT[i];
       end;
 
-      InterlockedExchange(fProgressPercent, (100 * (y - Self.fmyiymin + 1)) div chunkHeight);
-      InterlockedIncrement(Form1.CompletedRows);
+      InterlockedExchange(fProgressPercent, (100 * (y - Self.fmyiymin + 1)) div totalSteps);
+      if not Self.SSAA then
+        InterlockedIncrement(Form1.CompletedRows);
+    end;
+
+    // =========================================================================
+    // PASS 2 (128-bit Adaptive SSAA): Supersample ONLY edge pixels
+    // =========================================================================
+    if Self.SSAA then
+    begin
+      for y := Self.fmyiymin to Self.fmyiymax - 1 do
+      begin
+        if Self.fForceTerminate then Exit;
+
+        rowPtr := Form1.RowPointers[y];
+        if y > Self.fmyiymin then
+          prevRow := Form1.RowPointers[y - 1]
+        else
+          prevRow := nil;
+        if y < Self.fmyiymax - 1 then
+          nextRow := Form1.RowPointers[y + 1]
+        else
+          nextRow := nil;
+
+        for x := 0 to Self.Fixmax - 1 do
+        begin
+          if (prevRow = nil) or (nextRow = nil) or (x = 0) or (x = Self.Fixmax - 1) then
+            isEdge := True
+          else
+          begin
+            curCol := rowPtr[x];
+            isEdge := (not ColorsEqual(curCol, rowPtr[x - 1])) or
+                      (not ColorsEqual(curCol, rowPtr[x + 1])) or
+                      (not ColorsEqual(curCol, prevRow[x])) or
+                      (not ColorsEqual(curCol, nextRow[x]));
+          end;
+          edgeMask[x] := isEdge;
+        end;
+
+        for x := 0 to Self.Fixmax - 1 do
+        begin
+          if not edgeMask[x] then
+            Continue;
+
+          if Self.fForceTerminate then Exit;
+
+          sumR := 0;
+          sumG := 0;
+          sumB := 0;
+
+          for subIdx := 0 to 3 do
+          begin
+            jzxDD := DDAdd(Self.moveX, DDMulDouble(stepXDD, (x + SUB_OFFSETS[subIdx]) - halfFixmax));
+            jzyDD := DDAdd(Self.moveY, DDMulDouble(stepYDD, (y + SUB_OFFSETS_Y[subIdx]) - halfFiymax));
+            zx2DD := DDSqr(jzxDD);
+            zy2DD := DDSqr(jzyDD);
+            i := 0;
+
+            while ((zx2DD.hi + zy2DD.hi) < 4.0) and (i < Self.jmaxiterations) do
+            begin
+              jzyDD := DDAdd(DDMulDouble(DDMul(jzxDD, jzyDD), 2.0), Self.jcy);
+              jzxDD := DDAdd(DDSub(zx2DD, zy2DD), Self.jcx);
+              zx2DD := DDSqr(jzxDD);
+              zy2DD := DDSqr(jzyDD);
+              Inc(i);
+            end;
+
+            sampleBGR := LUT[i];
+            Inc(sumR, sampleBGR.R);
+            Inc(sumG, sampleBGR.G);
+            Inc(sumB, sampleBGR.B);
+          end;
+
+          rowPtr[x].R := Byte(sumR shr 2);
+          rowPtr[x].G := Byte(sumG shr 2);
+          rowPtr[x].B := Byte(sumB shr 2);
+        end;
+
+        InterlockedExchange(fProgressPercent, (100 * (chunkHeight + (y - Self.fmyiymin + 1))) div totalSteps);
+        InterlockedIncrement(Form1.CompletedRows);
+      end;
     end;
   end;
 
@@ -919,6 +1346,7 @@ begin
   if not Self.fForceTerminate then
     Self.Synchronize(@ThreadFinished);
 end;
+
 
 
 { TForm1 }
@@ -963,7 +1391,7 @@ begin
     if Assigned(RenderBitmap) then
     begin
       case TimerSet of
-        M:
+        tsMandelbrot:
           begin
             if not saving then
               MandelbrotImage.Picture.Bitmap.Assign(RenderBitmap)
@@ -971,7 +1399,7 @@ begin
               Form2.SaveImage.Picture.Bitmap.Assign(RenderBitmap);
             JuliaSync := False;
           end;
-        J:
+        tsJulia:
           begin
             if not saving then
               JuliaImage.Picture.Bitmap.Assign(RenderBitmap)
@@ -987,6 +1415,7 @@ begin
     ThreadsDone := True;
   end;
 end;
+
 
 
 procedure TForm1.EnableAllControls;
@@ -1566,8 +1995,8 @@ var
   i, pos, doneRows, totalRows: integer;
   pct: Double;
 begin
-  case Timerset of
-    J:
+  case TimerSet of
+    tsJulia:
       begin
         totalRows := ProgressBar1.Max;
         if totalRows <= 0 then totalRows := 1;
@@ -1591,7 +2020,7 @@ begin
         Label31.Caption := 'Rendering Julia set: ' + FloatToStrF(pct, ffNumber, 3, 2) + '%; Time: ' + FormatDateTime('h"h "n"m "s"s"', Form1.StopTime - Form1.StartTime);
         ProgressBar1.Hint := Label31.Caption;
       end;
-    M:
+    tsMandelbrot:
       begin
         totalRows := ProgressBar2.Max;
         if totalRows <= 0 then totalRows := 1;
@@ -1711,7 +2140,7 @@ begin
         for i := 0 to CPU - 1 do
           JuliaProgress[i].Position := 0;
 
-        TimerSet := J;
+        TimerSet := tsJulia;
         JP.CPU := Form1.CPU;
         JP.SaveZoom := Form1.ASaveZoom;
         JP.jcx := Form1.jcx;
@@ -1721,6 +2150,7 @@ begin
         JP.MoveY := Form1.moveY;
         JP.jmaxiterations := StrToIntDef(Form1.Edit1.Text, 200);
         JP.Pallette := Form1.Pallette;
+        JP.SSAA := Form1.MSSAACheckBox.Checked;
         JP.Fixmax := targetW;
         JP.Fiymax := targetH;
 
@@ -1736,7 +2166,7 @@ begin
         for i := 0 to CPU - 1 do
           MandelProgress[i].Position := 0;
 
-        TimerSet := M;
+        TimerSet := tsMandelbrot;
         MP.CPU := Form1.CPU;
         MP.Fcxmax := Form1.cxmax;
         MP.Fcxmin := Form1.cxmin;
@@ -1745,6 +2175,7 @@ begin
         MP.MaxIterations := StrToIntDef(Form1.Edit1.Text, 200);
         MP.SaveZoom := Form1.ASaveZoom;
         MP.Pallette := Form1.Pallette;
+        MP.SSAA := Form1.MSSAACheckBox.Checked;
         MP.Fixmax := targetW;
         MP.Fiymax := targetH;
 
@@ -1879,6 +2310,11 @@ begin
     Saving := False;
     EnableAllControls;
   end;
+end;
+
+procedure TForm1.MSSAACheckBoxChange(Sender: TObject);
+begin
+
 end;
 
 procedure TForm1.Edit1Change(Sender: TObject);
