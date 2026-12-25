@@ -9,124 +9,106 @@ uses
   StdCtrls, ComCtrls, LCLIntf, LCLType, ActnList, Menus, Math, Types, unit2 {$IFDEF UNIX},initc,ctypes {$ENDIF};
 
 type
-  //composite data used to initialize Mandelbrot threads
-TMInitParam = record
-    CPU:           integer  ;    //thread number. Tied to CPU cores but can be overridden by running parameter
-    Fcxmin:        extended ;    //c values to plot
-    Fcxmax:        extended ;
-    Fcymin:        extended ;
-    Fcymax:        extended ;
-    Fixmax:        int64    ;    //pixels to plot on X axis
-    Fiymax:        int64    ;    //pixels to plot on Y axis
-    SaveZoom:      integer  ;    //the zoom used if saving a image
-    Pallette:      integer  ;    //color palette. not used yet
-    MaxIterations: integer  ;    //Max Iterations for divergence
-end;
+  // 128-bit Double-Double (~31-32 decimal digits of precision)
+  TDDouble = record
+    hi, lo: Double;
+  end;
 
-TJInitParam = record
-    CPU:               integer;  //thread number. Tied to CPU cores but can be overridden by running parameter
-    SaveZoom:          integer;  //the zoom used if saving a image
-    Fixmax:            int64;    //pixels to plot on X axis
-    Fiymax:            int64;    //pixels to plot on Y axis
-    jcx:               extended; //c value to plot for. Can be synced to Mandelbrot set
-    jcy:               extended;
-    zoom:              extended; //computed zoom to display a detail
-    MoveX:             extended; //computed DX and DY to display a detail
-    MoveY:             extended;
-    jmaxiterations:    integer;  //Max Iterations for divergence
-    Pallette:          integer;  //color palette. not used yet
-end;
+  TBGR = packed record
+    B, G, R: Byte;
+  end;
+  PBGR = ^TBGR;
+  TBGRPalette = array of TBGR;
 
+  // composite data used to initialize Mandelbrot threads
+  TMInitParam = record
+    CPU:           integer;    // thread number
+    Fcxmin:        TDDouble;   // c values to plot
+    Fcxmax:        TDDouble;
+    Fcymin:        TDDouble;
+    Fcymax:        TDDouble;
+    Fixmax:        int64;      // pixels to plot on X axis
+    Fiymax:        int64;      // pixels to plot on Y axis
+    SaveZoom:      integer;    // zoom multiplier when saving an image
+    Pallette:      integer;    // color palette
+    MaxIterations: integer;    // max iterations for divergence
+  end;
 
+  TJInitParam = record
+    CPU:            integer;   // thread number
+    SaveZoom:       integer;   // zoom multiplier when saving an image
+    Fixmax:         int64;     // pixels to plot on X axis
+    Fiymax:         int64;     // pixels to plot on Y axis
+    jcx:            TDDouble;  // c value to plot for
+    jcy:            TDDouble;
+    zoom:           TDDouble;  // computed zoom to display a detail
+    MoveX:          TDDouble;  // computed DX and DY to display a detail
+    MoveY:          TDDouble;
+    jmaxiterations: integer;   // max iterations for divergence
+    Pallette:       integer;   // color palette
+  end;
 
-  { TMyMandelbrotThread }
+   { TMyMandelbrotThread }
 
   TMyMandelbrotThread = class(TThread)
-      {custom procedures}
-    //main procedure to render an image slice
-    procedure DoMandelBrot(ParamThreadNumber: integer);
-
+    procedure DoMandelBrot;
   private
-    fix, fiy, fcolor: int64;
-    fThreadNumber:integer;
-    fmyixmin, fmyixmax, fmyiymin, fmyiymax: int64;
-    MyImage: TBitmap;
+    fThreadNumber: integer;
+    fmyiymin, fmyiymax: int64;
     fMInitParam: TMInitParam;
     fForceTerminate: boolean;
-    procedure CopyImage;    // procedure that copies the rendered image slice
-    procedure ShowStatusY;  // procedure that returns the work status
-
+    fProgressPercent: integer;
+    procedure ThreadFinished;
   protected
     procedure Execute; override;
   public
-    constructor Create(CreateSuspended: boolean; ParamThreadNumber:integer; MInitRecord:TMInitParam);
+    constructor Create(CreateSuspended: boolean; ParamThreadNumber: integer; MInitRecord: TMInitParam);
     procedure InitTerminate;
-    property CPU:           integer  read fMInitParam.CPU            write fMInitParam.CPU;
-    property Fcxmin:        extended read fMInitParam.Fcxmin         write fMInitParam.Fcxmin;
-    property Fcxmax:        extended read fMInitParam.Fcxmax         write fMInitParam.Fcxmax;
-    property Fcymin:        extended read fMInitParam.Fcymin         write fMInitParam.Fcymin;
-    property Fcymax:        extended read fMInitParam.Fcymax         write fMInitParam.Fcymax;
-    property Fixmax:        int64    read fMInitParam.Fixmax         write fMInitParam.Fixmax;
-    property Fiymax:        int64    read fMInitParam.Fiymax         write fMInitParam.Fiymax;
-    property MaxIterations: integer  read fMInitParam.MaxIterations  write fMInitParam.MaxIterations;
-    property SaveZoom:      integer  read fMInitParam.SaveZoom       write fMInitParam.SaveZoom;
-    property Pallette:      integer  read fMInitParam.Pallette       write fMInitParam.Pallette;
-    property ix:            int64    read fix                        write fix;
-    property iy:            int64    read fiy                        write fiy;
-    property myixmin:       int64    read fmyixmin                   write fmyixmin;
-    property myixmax:       int64    read fmyixmax                   write fmyixmax;
-    property myiymin:       int64    read fmyiymin                   write fmyiymin;
-    property myiymax:       int64    read fmyiymax                   write fmyiymax;
-    property color:         int64    read fcolor                     write fcolor;
-    property ThreadNumber:  integer  read fThreadNumber              write fThreadNumber;
-    property ForceTerminate:boolean  read fForceTerminate            write fForceTerminate;
+    property CPU:             integer  read fMInitParam.CPU           write fMInitParam.CPU;
+    property Fcxmin:          TDDouble read fMInitParam.Fcxmin        write fMInitParam.Fcxmin;
+    property Fcxmax:          TDDouble read fMInitParam.Fcxmax        write fMInitParam.Fcxmax;
+    property Fcymin:          TDDouble read fMInitParam.Fcymin        write fMInitParam.Fcymin;
+    property Fcymax:          TDDouble read fMInitParam.Fcymax        write fMInitParam.Fcymax;
+    property Fixmax:          int64    read fMInitParam.Fixmax        write fMInitParam.Fixmax;
+    property Fiymax:          int64    read fMInitParam.Fiymax        write fMInitParam.Fiymax;
+    property MaxIterations:   integer  read fMInitParam.MaxIterations write fMInitParam.MaxIterations;
+    property SaveZoom:        integer  read fMInitParam.SaveZoom      write fMInitParam.SaveZoom;
+    property Pallette:        integer  read fMInitParam.Pallette      write fMInitParam.Pallette;
+    property ThreadNumber:    integer  read fThreadNumber             write fThreadNumber;
+    property ForceTerminate:  boolean  read fForceTerminate           write fForceTerminate;
+    property ProgressPercent: integer  read fProgressPercent;
+  end;
 
-end;
-
-{ TMyJuliaThread }
+  { TMyJuliaThread }
 
   TMyJuliaThread = class(TThread)
-      {custom procedures}
-    //main procedure to render an image slice
-    procedure DoJulia(ParamThreadNumber: integer);
-
+    procedure DoJulia;
   private
     fJInitParam: TJInitParam;
-    fix, fiy, fcolor: int64;
-    fThreadNumber:integer;
-    fmyixmin, fmyixmax, fmyiymin, fmyiymax: int64;
-    MyImage: TBitmap;
+    fThreadNumber: integer;
+    fmyiymin, fmyiymax: int64;
     fForceTerminate: boolean;
-
-    procedure CopyImage;
-    procedure ShowStatusX;
-
+    fProgressPercent: integer;
+    procedure ThreadFinished;
   protected
     procedure Execute; override;
-
   public
-    constructor Create(CreateSuspended: boolean; ParamThreadNumber:integer; JInitRecord:TJInitParam);
+    constructor Create(CreateSuspended: boolean; ParamThreadNumber: integer; JInitRecord: TJInitParam);
     procedure InitTerminate;
-    property CPU:           integer  read fJInitParam.CPU            write fJInitParam.CPU;
-    property SaveZoom:      integer  read fJInitParam.SaveZoom       write fJInitParam.SaveZoom;
-    property Fixmax:        int64    read fJInitParam.Fixmax         write fJInitParam.Fixmax;
-    property Fiymax:        int64    read fJInitParam.Fiymax         write fJInitParam.Fiymax;
-    property jcx:           extended read fJInitParam.jcx            write fJInitParam.jcx;
-    property jcy:           extended read fJInitParam.jcy            write fJInitParam.jcy;
-    property zoom:          extended read fJInitParam.zoom           write fJInitParam.zoom;
-    property MoveX:         extended read fJInitParam.MoveX          write fJInitParam.MoveX;
-    property MoveY:         extended read fJInitParam.MoveY          write fJInitParam.MoveY;
-    property jmaxiterations:integer  read fJInitParam.jmaxiterations write fJInitParam.jmaxiterations;
-    property Pallette:      integer  read fJInitParam.Pallette       write fJInitParam.Pallette;
-    property ix:            int64    read fix                        write fix;
-    property iy:            int64    read fiy                        write fiy;
-    property myixmin:       int64    read fmyixmin                   write fmyixmin;
-    property myixmax:       int64    read fmyixmax                   write fmyixmax;
-    property myiymin:       int64    read fmyiymin                   write fmyiymin;
-    property myiymax:       int64    read fmyiymax                   write fmyiymax;
-    property color:         int64    read fcolor                     write fcolor;
-    property ThreadNumber:  integer  read fThreadNumber              write fThreadNumber;
-    property ForceTerminate:boolean  read fForceTerminate            write fForceTerminate;
+    property CPU:             integer  read fJInitParam.CPU            write fJInitParam.CPU;
+    property SaveZoom:        integer  read fJInitParam.SaveZoom       write fJInitParam.SaveZoom;
+    property Fixmax:          int64    read fJInitParam.Fixmax         write fJInitParam.Fixmax;
+    property Fiymax:          int64    read fJInitParam.Fiymax         write fJInitParam.Fiymax;
+    property jcx:             TDDouble read fJInitParam.jcx            write fJInitParam.jcx;
+    property jcy:             TDDouble read fJInitParam.jcy            write fJInitParam.jcy;
+    property zoom:            TDDouble read fJInitParam.zoom           write fJInitParam.zoom;
+    property MoveX:           TDDouble read fJInitParam.MoveX          write fJInitParam.MoveX;
+    property MoveY:           TDDouble read fJInitParam.MoveY          write fJInitParam.MoveY;
+    property jmaxiterations:  integer  read fJInitParam.jmaxiterations write fJInitParam.jmaxiterations;
+    property Pallette:        integer  read fJInitParam.Pallette       write fJInitParam.Pallette;
+    property ThreadNumber:    integer  read fThreadNumber              write fThreadNumber;
+    property ForceTerminate:  boolean  read fForceTerminate            write fForceTerminate;
+    property ProgressPercent: integer  read fProgressPercent;
   end;
 
   { TForm1 }
@@ -204,16 +186,14 @@ end;
     procedure FormCreate(Sender: TObject);
     procedure MandelbrotImageMouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
-    procedure MandelbrotImageMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer
-      );
+    procedure MandelbrotImageMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure MandelbrotImageMouseUp(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
     procedure MandelbrotImageResize(Sender: TObject);
 
     procedure JuliaImageMouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
-    procedure JuliaImageMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer
-      );
+    procedure JuliaImageMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure JuliaImageMouseUp(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
     procedure JuliaImageResize(Sender: TObject);
@@ -226,55 +206,54 @@ end;
     procedure UpDown1ChangingEx(Sender: TObject; var AllowChange: Boolean;
       NewValue: SmallInt; Direction: TUpDownDirection);
 
-
-
   private
-  CPU: integer; //number of CPUs in the system. Used to compute the threads number
-  //The following variable needs a special comment:
-  //right clicking the mouse on Mandelbrot image triggers a Mouse up event on Julia image
-  //because the code switches to that image.
-  //Setting the above when clicking informs the system that the mouse was clicked on Mandelbrot image.
-  MouseDownFromMandelbrot: boolean;
-  MandelbrotDrawed: boolean;    //Mandelbrot was rendered prior to render Julia
-  ThreadLock: TCriticalSection; //section used to avoid copying simultaneously image slices in the big M/J image
-  Saving: boolean;              //the software is saving an image
-  ASaveZoom:integer;            //zoom used for the saved image
-  ThreadsDone:boolean;          //all threads terminated their job
-  TimerSet: (J,M);              //needed to properly write the time elapsed for M or J
-  VisibleControlPanel: boolean;
-  //Mandelbrot specific variables
-  x1,x2,y1,y2:integer;                       //viewport coordinates
-  cxmin, cxmax, cymin, cymax : extended;     //c range to plot
-  acxmin: extended;                          //c range to inform about
-  acxmax: extended;
-  acymin: extended;
-  acymax: extended;
-  cxminabs, cxmaxabs, cyminabs, cymaxabs : extended; //absolute c coordinates
-  ixmax, iymax: int64;                               //max viewport coordinates
-  MandelProgress: array of TProgressbar;             //Mandelbrot render progress
-  MThreads : array of TMyMandelbrotThread;           //threads used to render Mandelbrot
-  Mzoom: extended;                                   //Mandelbrot image zoom
-  StartTime, StopTime: TDateTime;                    //time elapsed on rendering
+    CPU: integer;                      // number of CPUs in the system
+    MouseDownFromMandelbrot: boolean;  // tracks right-click switch from Mandelbrot to Julia
+    MandelbrotDrawed: boolean;         // Mandelbrot was rendered prior to render Julia
+    Saving: boolean;                   // the software is saving an image
+    ASaveZoom: integer;                // zoom used for the saved image
+    ThreadsDone: boolean;              // all threads terminated their job
+    TimerSet: (J, M);                  // needed to properly write the time elapsed for M or J
+    VisibleControlPanel: boolean;
 
-  //Julia                                            //zoom and displacement for Julia detail
-  zoom, moveX, moveY: extended;                      //c for which Julia is rendered
-  jcx, jcy: extended;                                //Julia viewport coordinates
-  jx1, jx2, jy1, jy2:integer;
-  JuliaProgress: array of TProgressbar;              //Julia render progress
-  JuliaSync: boolean;                                //Julia set is synced with Mandelbrot
-  JThreads : array of TMyJuliaThread;                //threads used to render Julia
-  re_left, im_top: extended;                         //temp values used to compute viewport coordinates
-  re_right, im_bottom: extended;
-  zoom_x, zoom_y: extended;
-  Pallette: integer;                                 //not used yet
-  procedure UpdateInfo();
-  procedure UpdateInfoNonCommitted(acx1,acx2,acy1,acy2:extended);
-  procedure UpdateDefaultParameters();
-  procedure UpdateMandelbrotImage(ABitmap:TBitmap; Amyixmin, Amyixmax, Amyiymax: integer);
-  procedure UpdateJuliaImage(ABitmap:TBitmap; Amyixmin, Amyixmax, Amyiymax: integer);
-  procedure DisableAllControls;                      //disable controls while rendering/saving
-  procedure EnableAllControls;                       //enable controls after rendering/saving
+    // Mandelbrot specific variables
+    x1, x2, y1, y2: integer;                           // viewport coordinates
+    cxmin, cxmax, cymin, cymax: TDDouble;              // c range to plot
+    acxmin, acxmax, acymin, acymax: TDDouble;          // c range to inform about
+    cxminabs, cxmaxabs, cyminabs, cymaxabs: TDDouble;  // absolute c coordinates
+    ixmax, iymax: int64;                               // max viewport coordinates
+    MandelProgress: array of TProgressBar;             // Mandelbrot render progress
+    MThreads: array of TMyMandelbrotThread;            // threads used to render Mandelbrot
+    Mzoom: extended;                                   // Mandelbrot image zoom
+    StartTime, StopTime: TDateTime;                    // time elapsed on rendering
 
+    // Julia specific variables
+    zoom: TDDouble;                                    // zoom for Julia detail
+    moveX, moveY: TDDouble;                            // displacement for Julia detail
+    jcx, jcy: TDDouble;                                // c for which Julia is rendered
+    jx1, jx2, jy1, jy2: integer;                       // Julia viewport coordinates
+    JuliaProgress: array of TProgressBar;              // Julia render progress
+    JuliaSync: boolean;                                // Julia set is synced with Mandelbrot
+    JThreads: array of TMyJuliaThread;                 // threads used to render Julia
+    re_left, im_top: TDDouble;                         // temp values used to compute viewport coordinates
+    re_right, im_bottom: TDDouble;
+    zoom_x, zoom_y: TDDouble;
+    Pallette: integer;
+    // Shared target buffer & completion tracking
+    CompletedRows: integer;            // atomic count of finished rows for smooth progress
+    ActiveRenderThreads: integer;      // atomic count of threads still running
+    RenderBitmap: TBitmap;             // single shared pf24bit buffer
+    RowPointers: array of PBGR;        // pre-resolved ScanLine pointers (100% thread-safe)
+
+    procedure UpdateInfo();
+    procedure UpdateInfoNonCommitted(const acx1, acx2, acy1, acy2: TDDouble);
+    procedure UpdateDefaultParameters();
+    //procedure UpdateMandelbrotImage(ABitmap: TBitmap; Amyixmin, Amyixmax, Amyiymax: integer);
+    //procedure UpdateJuliaImage(ABitmap: TBitmap; Amyixmin, Amyixmax, Amyiymax: integer);
+    procedure OnRenderThreadDone;
+    procedure CleanupThreads;
+    procedure DisableAllControls;
+    procedure EnableAllControls;
   public
 
   end;
@@ -285,794 +264,1271 @@ var
 implementation
 
 {$R *.lfm}
+{ TDDouble 128-bit Double-Double Arithmetic }
 
+function DDFromDouble(a: Double): TDDouble; inline;
+begin
+  Result.hi := a;
+  Result.lo := 0.0;
+end;
+
+function DDToDouble(const a: TDDouble): Double; inline;
+begin
+  Result := a.hi + a.lo;
+end;
+
+function QuickTwoSum(a, b: Double; out err: Double): Double; inline;
+begin
+  Result := a + b;
+  err := b - (Result - a);
+end;
+
+function TwoSum(a, b: Double; out err: Double): Double; inline;
+var
+  bb: Double;
+begin
+  Result := a + b;
+  bb := Result - a;
+  err := (a - (Result - bb)) + (b - bb);
+end;
+
+procedure SplitDouble(a: Double; out hi, lo: Double); inline;
+const
+  SPLITTER = 134217729.0; // 2^27 + 1
+var
+  t: Double;
+begin
+  t := SPLITTER * a;
+  hi := t - (t - a);
+  lo := a - hi;
+end;
+
+function TwoProd(a, b: Double; out err: Double): Double; inline;
+var
+  ahi, alo, bhi, blo: Double;
+begin
+  Result := a * b;
+  SplitDouble(a, ahi, alo);
+  SplitDouble(b, bhi, blo);
+  err := ((ahi * bhi - Result) + ahi * blo + alo * bhi) + alo * blo;
+end;
+
+function DDAdd(const a, b: TDDouble): TDDouble; inline;
+var
+  s1, s2, t1, t2: Double;
+begin
+  s1 := TwoSum(a.hi, b.hi, s2);
+  t1 := TwoSum(a.lo, b.lo, t2);
+  s2 := s2 + t1;
+  s1 := QuickTwoSum(s1, s2, s2);
+  s2 := s2 + t2;
+  Result.hi := QuickTwoSum(s1, s2, Result.lo);
+end;
+
+function DDSub(const a, b: TDDouble): TDDouble; inline;
+var
+  nb: TDDouble;
+begin
+  nb.hi := -b.hi;
+  nb.lo := -b.lo;
+  Result := DDAdd(a, nb);
+end;
+
+function DDMul(const a, b: TDDouble): TDDouble; inline;
+var
+  p1, p2: Double;
+begin
+  p1 := TwoProd(a.hi, b.hi, p2);
+  p2 := p2 + (a.hi * b.lo + a.lo * b.hi);
+  Result.hi := QuickTwoSum(p1, p2, Result.lo);
+end;
+
+function DDSqr(const a: TDDouble): TDDouble; inline;
+var
+  p1, p2: Double;
+begin
+  p1 := TwoProd(a.hi, a.hi, p2);
+  p2 := p2 + 2.0 * a.hi * a.lo;
+  Result.hi := QuickTwoSum(p1, p2, Result.lo);
+end;
+
+function DDMulDouble(const a: TDDouble; b: Double): TDDouble; inline;
+var
+  p1, p2: Double;
+begin
+  p1 := TwoProd(a.hi, b, p2);
+  p2 := p2 + a.lo * b;
+  Result.hi := QuickTwoSum(p1, p2, Result.lo);
+end;
+
+function DDDivDouble(const a: TDDouble; b: Double): TDDouble; inline;
+var
+  q1, q2, p1, p2, s, e: Double;
+begin
+  q1 := a.hi / b;
+  p1 := TwoProd(q1, b, p2);
+  s := TwoSum(a.hi, -p1, e);
+  e := e + a.lo - p2;
+  q2 := (s + e) / b;
+  Result.hi := QuickTwoSum(q1, q2, Result.lo);
+end;
+
+function DDInterp(const minVal, maxVal: TDDouble; pixel, totalPixels: Int64): TDDouble; inline;
+begin
+  if totalPixels <= 0 then
+    Result := minVal
+  else
+    Result := DDAdd(minVal, DDDivDouble(DDMulDouble(DDSub(maxVal, minVal), pixel), totalPixels));
+end;
+
+function DDToFullString(const a: TDDouble): string;
+begin
+  Result := FloatToStrF(a.hi, ffNumber, 2, 16) + ' (lo=' + FloatToStrF(a.lo, ffExponent, 4, 2) + ')';
+end;
+
+{ Palette Lookup Table Builder }
+
+function BuildPaletteLUT(MaxIter, PaletteIndex: Integer): TBGRPalette;
+var
+  k: Integer;
+  t, angle: Double;
+  r, g, b: Byte;
+begin
+  if MaxIter < 1 then MaxIter := 1;
+  SetLength(Result, MaxIter + 1);
+
+  for k := 0 to MaxIter - 1 do
+  begin
+    t := (k mod 256) / 255.0;
+    angle := 2.0 * Pi * (k / 64.0);
+
+    case PaletteIndex of
+      1: // Palette 1: Classic Blue / Cyan / Gold
+        begin
+          r := Round(127.5 * (1.0 + Cos(angle + 3.0)));
+          g := Round(127.5 * (1.0 + Cos(angle + 1.5)));
+          b := Round(127.5 * (1.0 + Cos(angle + 0.0)));
+        end;
+      2: // Palette 2: Inferno / Fire
+        begin
+          t := (k mod 128) / 127.0;
+          if t < 0.33 then
+          begin
+            r := Round(255 * (t / 0.33));
+            g := 0;
+            b := Round(60 * (t / 0.33));
+          end
+          else if t < 0.66 then
+          begin
+            r := 255;
+            g := Round(210 * ((t - 0.33) / 0.33));
+            b := 0;
+          end
+          else
+          begin
+            r := 255;
+            g := 210 + Round(45 * ((t - 0.66) / 0.34));
+            b := Round(255 * ((t - 0.66) / 0.34));
+          end;
+        end;
+      3: // Palette 3: Emerald & Gold
+        begin
+          r := Round(127.5 * (1.0 + Sin(angle + 4.2)));
+          g := Round(127.5 * (1.0 + Sin(angle + 0.5)));
+          b := Round(127.5 * (1.0 + Sin(angle + 2.4)));
+        end;
+      else // Palette 4: Smooth Grayscale
+        begin
+          r := Round(255.0 * t);
+          g := r;
+          b := r;
+        end;
+    end;
+
+    Result[k].R := r;
+    Result[k].G := g;
+    Result[k].B := b;
+  end;
+
+  // Interior of the set (did not diverge) = Pure Black
+  Result[MaxIter].R := 0;
+  Result[MaxIter].G := 0;
+  Result[MaxIter].B := 0;
+end;
+
+{ Single-Point Iteration Calculators for Hover Readout }
+
+function CalcMandelbrotIterations(const cxDD, cyDD: TDDouble; MaxIter: Integer): Integer;
+var
+  cx, cy, zx, zy, zx2, zy2: Double;
+  cy2, dx, q: Double;
+  zxDD, zyDD, zx2DD, zy2DD: TDDouble;
+begin
+  cx := DDToDouble(cxDD);
+  cy := DDToDouble(cyDD);
+  cy2 := cy * cy;
+
+  // 1. Period-2 bulb check
+  dx := cx + 1.0;
+  if (dx * dx + cy2) < 0.0625 then
+  begin
+    Result := MaxIter;
+    Exit;
+  end;
+
+  // 2. Main cardioid check
+  dx := cx - 0.25;
+  q := dx * dx + cy2;
+  if (q * (q + dx)) < (0.25 * cy2) then
+  begin
+    Result := MaxIter;
+    Exit;
+  end;
+
+  // 3. Use 128-bit TDDouble when zoomed past 1e12
+  if (Abs(cxDD.lo) > 0.0) or (Abs(cyDD.lo) > 0.0) then
+  begin
+    zxDD := DDFromDouble(0.0);
+    zyDD := DDFromDouble(0.0);
+    zx2DD := DDFromDouble(0.0);
+    zy2DD := DDFromDouble(0.0);
+    Result := 0;
+    while (Result < MaxIter) and ((zx2DD.hi + zy2DD.hi) < 4.0) do
+    begin
+      zyDD := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), cyDD);
+      zxDD := DDAdd(DDSub(zx2DD, zy2DD), cxDD);
+      zx2DD := DDSqr(zxDD);
+      zy2DD := DDSqr(zyDD);
+      Inc(Result);
+    end;
+  end
+  else
+  begin
+    zx := 0.0;
+    zy := 0.0;
+    zx2 := 0.0;
+    zy2 := 0.0;
+    Result := 0;
+    while (Result < MaxIter) and (zx2 + zy2 < 4.0) do
+    begin
+      zy := 2.0 * zx * zy + cy;
+      zx := zx2 - zy2 + cx;
+      zx2 := zx * zx;
+      zy2 := zy * zy;
+      Inc(Result);
+    end;
+  end;
+end;
+
+function CalcJuliaIterations(const zx0DD, zy0DD, cxDD, cyDD: TDDouble; MaxIter: Integer): Integer;
+var
+  zx, zy, cx, cy, tmp: Double;
+  zxDD, zyDD, zx2DD, zy2DD: TDDouble;
+begin
+  if (Abs(zx0DD.lo) > 0.0) or (Abs(zy0DD.lo) > 0.0) or (Abs(cxDD.lo) > 0.0) or (Abs(cyDD.lo) > 0.0) then
+  begin
+    zxDD := zx0DD;
+    zyDD := zy0DD;
+    zx2DD := DDSqr(zxDD);
+    zy2DD := DDSqr(zyDD);
+    Result := 0;
+    while ((zx2DD.hi + zy2DD.hi) < 4.0) and (Result < MaxIter) do
+    begin
+      zyDD := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), cyDD);
+      zxDD := DDAdd(DDSub(zx2DD, zy2DD), cxDD);
+      zx2DD := DDSqr(zxDD);
+      zy2DD := DDSqr(zyDD);
+      Inc(Result);
+    end;
+  end
+  else
+  begin
+    zx := DDToDouble(zx0DD);
+    zy := DDToDouble(zy0DD);
+    cx := DDToDouble(cxDD);
+    cy := DDToDouble(cyDD);
+    Result := 0;
+    while (zx * zx + zy * zy < 4.0) and (Result < MaxIter) do
+    begin
+      tmp := zx * zx - zy * zy + cx;
+      zy := 2.0 * zx * zy + cy;
+      zx := tmp;
+      Inc(Result);
+    end;
+  end;
+end;
 { TMyMandelbrotThread }
 
-constructor TMyMandelbrotThread.Create(CreateSuspended: boolean; ParamThreadNumber:integer; MInitRecord:TMInitParam);
+constructor TMyMandelbrotThread.Create(CreateSuspended: boolean; ParamThreadNumber: integer; MInitRecord: TMInitParam);
 begin
-  Self.CPU           := MInitRecord.CPU;
-  Self.Fcxmin        := MInitRecord.Fcxmin;
-  Self.Fcxmax        := MInitRecord.Fcxmax;
-  Self.Fcymin        := MInitRecord.Fcymin;
-  Self.Fcymax        := MInitRecord.Fcymax;
-  Self.Fixmax        := MInitRecord.Fixmax;
-  Self.Fiymax        := MInitRecord.Fiymax;
-  Self.Fiymax        := MInitRecord.Fiymax;
-  Self.MaxIterations := MInitRecord.MaxIterations;
-  Self.Pallette      := MInitRecord.Pallette;
-  Self.ThreadNumber  :=ParamThreadNumber;
-  Self.ForceTerminate:=false;
-  inherited Create(CreateSuspended);
+  inherited Create(True);
+  Self.FreeOnTerminate  := False;
+  Self.CPU              := MInitRecord.CPU;
+  Self.Fcxmin           := MInitRecord.Fcxmin;
+  Self.Fcxmax           := MInitRecord.Fcxmax;
+  Self.Fcymin           := MInitRecord.Fcymin;
+  Self.Fcymax           := MInitRecord.Fcymax;
+  Self.Fixmax           := MInitRecord.Fixmax;
+  Self.Fiymax           := MInitRecord.Fiymax;
+  Self.MaxIterations    := MInitRecord.MaxIterations;
+  Self.Pallette         := MInitRecord.Pallette;
+  Self.ThreadNumber     := ParamThreadNumber;
+  Self.fForceTerminate  := False;
+  Self.fProgressPercent := 0;
+  if not CreateSuspended then
+    Self.Start;
 end;
+
 
 procedure TMyMandelbrotThread.Execute;
 begin
-  Self.FreeOnTerminate:=true;
-  Self.DoMandelBrot(Self.ThreadNumber);
-  //Self.Terminate;
-  //Self.Free;
+  Self.DoMandelBrot;
 end;
+
 procedure TMyMandelbrotThread.InitTerminate;
 begin
-  //when the main form is closed before
-  //the threads terminated their work,
-  //each thread is informed that it
-  //should terminate. The main working
-  //thread is verifying this value on
-  //each loop and it exits the loop if the value is true.
-  Self.ForceTerminate:=true;
+  Self.fForceTerminate := True;
 end;
-
-procedure TMyMandelbrotThread.CopyImage;
-// this method is only called by Synchronize(@ShowStatus)
-// and therefore it is executed by the main thread
-// The main thread can access GUI elements.
+procedure TMyMandelbrotThread.ThreadFinished;
 begin
-  Form1.UpdateMandelbrotImage(MyImage, myixmin, myixmax, myiymax);
+  Form1.OnRenderThreadDone;
 end;
 
-procedure TMyMandelbrotThread.ShowStatusY;
-// this method is only called by Synchronize(@ShowStatus) and therefore
-// executed by the main thread
-// The main thread can access GUI elements.
-var pos: int64;
-begin
-  pos:=100*iy div Self.myiymax;
-  Form1.MandelProgress[Self.ThreadNumber].Position:=pos;
-  Form1.MandelProgress[Self.ThreadNumber].Hint:='Thread #'+IntToStr(Self.ThreadNumber)+ ' progress: '+pos.ToString+'%';
-end;
+//procedure TMyMandelbrotThread.CopyImage;
+//begin
+//  if not Self.fForceTerminate then
+//    Form1.UpdateMandelbrotImage(MyImage, myixmin, myixmax, myiymax);
+//end;
 
-procedure TMyMandelbrotThread.DoMandelBrot(ParamThreadNumber: integer);
+procedure TMyMandelbrotThread.DoMandelBrot;
 const
-   escaperadius = 2;
+  escaperadius = 2.0;
+  er2          = escaperadius * escaperadius;
 var
-   localix, localiy       : integer;
-   cx, cy                 : extended;
-   pixelwidth             : extended;
-   pixelheight            : extended;
-   zx, zy                 : extended;
-   zx2, zy2               : extended;
-   iteration              : integer;
-   er2                    : extended = (escaperadius * escaperadius);
-   maxiteration           : integer;
-
+  localix, localiy     : integer;
+  chunkHeight          : int64;
+  cx, cy               : Double;
+  cy2, dx, q           : Double;
+  pixelwidth           : Double;
+  pixelheight          : Double;
+  zx, zy               : Double;
+  zx2, zy2             : Double;
+  cxDD, cyDD           : TDDouble;
+  pixelwidthDD         : TDDouble;
+  pixelheightDD        : TDDouble;
+  zxDD, zyDD           : TDDouble;
+  zx2DD, zy2DD         : TDDouble;
+  useDoubleDouble      : Boolean;
+  iteration            : integer;
+  maxiteration         : integer;
+  rowPtr               : PBGR;
+  LUT                  : TBGRPalette;
 begin
-        //Mandelbrot
-      //computing the bitmap region each thread will handle
-      //slicing will be done by X axis
-      Self.ThreadNumber:=ParamThreadNumber;
-      Self.myiymax:=Self.Fiymax;
-      Self.myixmin:=Self.Fixmax div Self.CPU * Self.ThreadNumber;
-      Self.myixmax:=Self.Fixmax div Self.CPU + Self.myixmin+Self.CPU;
-      Self.MyImage:=TBitmap.Create;
-      Self.MyImage.Width:=Self.myixmax-Self.myixmin;
-      Self.MyImage.Height:=Self.myiymax;
-      pixelwidth   := (Self.Fcxmax - Self.Fcxmin) / Self.Fixmax;
-      pixelheight  := (Self.Fcymax - Self.Fcymin) / Self.Fiymax;
-      maxiteration:=Self.MaxIterations;
-      for localiy := 1 to myiymax do
+  Self.fmyiymin := (Self.Fiymax * Self.ThreadNumber) div Self.CPU;
+  Self.fmyiymax := (Self.Fiymax * (Self.ThreadNumber + 1)) div Self.CPU;
+  chunkHeight   := Self.fmyiymax - Self.fmyiymin;
+
+  if (Self.Fixmax <= 0) or (chunkHeight <= 0) then
+  begin
+    InterlockedExchange(fProgressPercent, 100);
+    if not Self.fForceTerminate then
+      Self.Synchronize(@ThreadFinished);
+    Exit;
+  end;
+
+  maxiteration := Self.MaxIterations;
+  LUT := BuildPaletteLUT(maxiteration, Self.Pallette);
+
+  pixelwidthDD  := DDDivDouble(DDSub(Self.Fcxmax, Self.Fcxmin), Self.Fixmax);
+  pixelheightDD := DDDivDouble(DDSub(Self.Fcymax, Self.Fcymin), Self.Fiymax);
+  pixelwidth    := DDToDouble(pixelwidthDD);
+  pixelheight   := DDToDouble(pixelheightDD);
+
+  useDoubleDouble := (Abs(pixelwidth) < 1e-12) or (Abs(pixelheight) < 1e-12);
+
+  if not useDoubleDouble then
+  begin
+    for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
+    begin
+      if Self.fForceTerminate then Exit;
+
+      cy := DDToDouble(Self.Fcymin) + localiy * pixelheight;
+      if Abs(cy) < pixelheight * 0.5 then cy := 0.0;
+      cy2 := cy * cy;
+
+      rowPtr := Form1.RowPointers[localiy];
+
+
+      for localix := 0 to Self.Fixmax - 1 do
       begin
-         //BitBtn2.Font.Color:=$FFFFFF div iymax - iy;
-         //BitBtn2.Repaint;
-         cy := Self.Fcymin + (iy - 1)*pixelheight;
-         if abs(cy) < pixelheight / 2 then cy := 0.0;
-         for localix := Self.myixmin to Self.myixmax do
-         begin
-            //check if the thread must terminate forcibly
-            if Self.ForceTerminate then
-            begin
-              MyImage.Destroy;
-              Self.Terminate;
-              Exit;
-            end;
-            cx := Self.Fcxmin + (ix - 1)*pixelwidth;
-            zx := 0;
-            zy := 0;
-            zx2 := zx*zx;
-            zy2 := zy*zy;
+        if Self.fForceTerminate then Exit;
+
+        cx := DDToDouble(Self.Fcxmin) + localix * pixelwidth;
+
+        dx := cx + 1.0;
+        if (dx * dx + cy2) < 0.0625 then
+          iteration := maxiteration
+        else
+        begin
+          dx := cx - 0.25;
+          q := dx * dx + cy2;
+          if (q * (q + dx)) < (0.25 * cy2) then
+            iteration := maxiteration
+          else
+          begin
+            zx  := 0.0;
+            zy  := 0.0;
+            zx2 := 0.0;
+            zy2 := 0.0;
             iteration := 0;
+
             while (iteration < maxiteration) and (zx2 + zy2 < er2) do
             begin
-               zy := 2*zx*zy + cy;
-               zx := zx2 - zy2 + cx;
-               zx2 := zx*zx;
-               zy2 := zy*zy;
-               iteration := iteration + 1;
+              zy  := 2.0 * zx * zy + cy;
+              zx  := zx2 - zy2 + cx;
+              zx2 := zx * zx;
+              zy2 := zy * zy;
+              Inc(iteration);
             end;
-            //MandelbrotImage.Canvas.Pixels[ix,iy]:=$FFFFFF div maxiteration*iteration;
-            ix:=localix;
-            iy:=localiy;
-            color:=$FFFFFF div maxiteration*iteration;
-//            instead of synchronizing every pixel, draw the whole bitmap and sync it at the end
-            MyImage.Canvas.Pixels[ix-Self.myixmin,iy]:=$FFFFFF div (maxiteration*Self.Pallette)*iteration;
-            //MyImage.Canvas.Pixels[ix-myixmin,iy]:=$FFFFFF - iteration*1000;
-         end;
-         Self.Synchronize(@ShowStatusY);
+          end;
+        end;
+
+        rowPtr[localix] := LUT[iteration];
       end;
-      Self.Synchronize(@CopyImage);
-      MyImage.Destroy;
+
+      InterlockedExchange(fProgressPercent, (100 * (localiy - Self.fmyiymin + 1)) div chunkHeight);
+      InterlockedIncrement(Form1.CompletedRows);
+    end;
+  end
+  else
+  begin
+    for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
+    begin
+      if Self.fForceTerminate then Exit;
+
+      cyDD := DDAdd(Self.Fcymin, DDMulDouble(pixelheightDD, localiy));
+      cy := DDToDouble(cyDD);
+      cy2 := cy * cy;
+
+      rowPtr := Form1.RowPointers[localiy];
+
+
+      for localix := 0 to Self.Fixmax - 1 do
+      begin
+        if Self.fForceTerminate then Exit;
+
+        cxDD := DDAdd(Self.Fcxmin, DDMulDouble(pixelwidthDD, localix));
+        cx := DDToDouble(cxDD);
+
+        dx := cx + 1.0;
+        if (dx * dx + cy2) < 0.0625 then
+          iteration := maxiteration
+        else
+        begin
+          dx := cx - 0.25;
+          q := dx * dx + cy2;
+          if (q * (q + dx)) < (0.25 * cy2) then
+            iteration := maxiteration
+          else
+          begin
+            zxDD  := DDFromDouble(0.0);
+            zyDD  := DDFromDouble(0.0);
+            zx2DD := DDFromDouble(0.0);
+            zy2DD := DDFromDouble(0.0);
+            iteration := 0;
+
+            while (iteration < maxiteration) and ((zx2DD.hi + zy2DD.hi) < er2) do
+            begin
+              zyDD  := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), cyDD);
+              zxDD  := DDAdd(DDSub(zx2DD, zy2DD), cxDD);
+              zx2DD := DDSqr(zxDD);
+              zy2DD := DDSqr(zyDD);
+              Inc(iteration);
+            end;
+          end;
+        end;
+
+        rowPtr[localix] := LUT[iteration];
+      end;
+
+      InterlockedExchange(fProgressPercent, (100 * (localiy - Self.fmyiymin + 1)) div chunkHeight);
+      InterlockedIncrement(Form1.CompletedRows);
+    end;
+  end;
+
+  InterlockedExchange(fProgressPercent, 100);
+  if not Self.fForceTerminate then
+    Self.Synchronize(@ThreadFinished);
 end;
+
 
 { TMyJuliaThread }
 
-constructor TMyJuliaThread.Create(CreateSuspended: boolean; ParamThreadNumber:integer; JInitRecord:TJInitParam);
+constructor TMyJuliaThread.Create(CreateSuspended: boolean; ParamThreadNumber: integer; JInitRecord: TJInitParam);
 begin
-     Self.CPU:=JInitRecord.CPU;
-     Self.SaveZoom:=JInitRecord.SaveZoom;
-     Self.jcx:=JInitRecord.jcx;
-     Self.jcy:=JInitRecord.jcy;
-     Self.zoom:=JInitRecord.zoom;
-     Self.MoveX:=JInitRecord.moveX;
-     Self.MoveY:=JInitRecord.moveY;
-     Self.jmaxiterations:=JInitRecord.jmaxiterations;
-     Self.Pallette:=JInitRecord.Pallette;
-     Self.Fixmax:=JInitRecord.Fixmax;
-     Self.Fiymax:=JInitRecord.Fiymax;
-     Self.ThreadNumber:=ParamThreadNumber;
-     Self.ForceTerminate:=false;
-     inherited Create(CreateSuspended);
-
+  inherited Create(True);
+  Self.FreeOnTerminate  := False;
+  Self.CPU              := JInitRecord.CPU;
+  Self.SaveZoom         := JInitRecord.SaveZoom;
+  Self.jcx              := JInitRecord.jcx;
+  Self.jcy              := JInitRecord.jcy;
+  Self.zoom             := JInitRecord.zoom;
+  Self.MoveX            := JInitRecord.moveX;
+  Self.MoveY            := JInitRecord.moveY;
+  Self.jmaxiterations   := JInitRecord.jmaxiterations;
+  Self.Pallette         := JInitRecord.Pallette;
+  Self.Fixmax           := JInitRecord.Fixmax;
+  Self.Fiymax           := JInitRecord.Fiymax;
+  Self.ThreadNumber     := ParamThreadNumber;
+  Self.fForceTerminate  := False;
+  Self.fProgressPercent := 0;
+  if not CreateSuspended then
+    Self.Start;
 end;
 
 procedure TMyJuliaThread.Execute;
 begin
-  Self.FreeOnTerminate:=true;
-  Self.DoJulia(Self.ThreadNumber);
+  Self.DoJulia;
 end;
+
 procedure TMyJuliaThread.InitTerminate;
 begin
-  Self.ForceTerminate:=true;
+  Self.fForceTerminate := True;
 end;
-procedure TMyJuliaThread.CopyImage;
-// this method is only called by Synchronize(@ShowStatus) and therefore
-// executed by the main thread
-// The main thread can access GUI elements, i.e. Form1.whateverpropertyormethod.
+procedure TMyJuliaThread.ThreadFinished;
 begin
-  Form1.UpdateJuliaImage(MyImage, myixmin, myixmax, myiymax);
+  Form1.OnRenderThreadDone;
 end;
-
-procedure TMyJuliaThread.ShowStatusX;
-// this method is only called by Synchronize(@ShowStatus) and therefore
-// executed by the main thread
-// The main thread can access GUI elements, i.e. Form1.whateverpropertyormethod.
-var pos: int64;
-begin
-  pos:=100*ix div myixmax;
-  Form1.JuliaProgress[Self.ThreadNumber].Position:=pos;
-  Form1.JuliaProgress[Self.ThreadNumber].Hint:='Thread #'+IntToStr(Self.ThreadNumber)+ ' progress: '+pos.ToString+'%';
-end;
-
-procedure TMyJuliaThread.DoJulia(ParamThreadNumber: integer);
+procedure TMyJuliaThread.DoJulia;
 var
-  jzx, jzy, tmp: extended;
-  x, y: Integer;
-  Colors  : array of TColor;
-  i: Integer;
-
+  jzx, jzy, tmp     : Double;
+  cx, cy            : Double;
+  x, y              : integer;
+  chunkHeight       : int64;
+  i                 : integer;
+  rowPtr            : PBGR;
+  invHalfZoomX      : Double;
+  invHalfZoomY      : Double;
+  halfFixmax        : Double;
+  halfFiymax        : Double;
+  zoomVal           : Double;
+  stepXDD, stepYDD  : TDDouble;
+  jzxDD, jzyDD      : TDDouble;
+  zx2DD, zy2DD      : TDDouble;
+  useDoubleDouble   : Boolean;
+  LUT               : TBGRPalette;
 begin
-  //Julia
+  Self.fmyiymin := (Self.Fiymax * Self.ThreadNumber) div Self.CPU;
+  Self.fmyiymax := (Self.Fiymax * (Self.ThreadNumber + 1)) div Self.CPU;
+  chunkHeight   := Self.fmyiymax - Self.fmyiymin;
 
-  //computing the bitmap region each thread will handle
-  //slicing will be done by X axis
-  Self.myiymax:=Self.Fiymax;
-  Self.myixmin:=Self.Fixmax div Self.CPU * ParamThreadNumber;
-  Self.myixmax:=Self.Fixmax div Self.CPU + Self.myixmin+Self.CPU;
-  Self.MyImage:=TBitmap.Create;
-  Self.MyImage.Width:=Self.myixmax-Self.myixmin;
-  Self.MyImage.Height:=Self.myiymax;
-  //SetLength(Colors,jmaxiterations);
-  // for i := 0 to Length(Colors) do
-  //      Colors[i] := RGB((i shr 5) * 36, ((i shr 3) and 7) * 36, (i and 3) * 85);
-   //Form1.UpdateInfo();
-   for x := Self.myixmin to Self.myixmax do
-   begin
-     for y := 0 to Self.myiymax  do
-     begin
-       // Check if the thread must forcibly terminate
-       if Self.ForceTerminate then
-       begin
-         MyImage.Destroy;
-         Self.Terminate;
-         Exit;
-       end;
-       jzx := 2.0 * (x - Self.Fixmax / 2) / (0.5 * Self.zoom * Self.Fixmax) + Self.moveX;
-       jzy := 2.0 * (y - Self.Fiymax / 2) / (0.5 * Self.zoom * Self.Fiymax) + Self.moveY;
-       i := Self.jmaxiterations;
-       while (jzx * jzx + jzy * jzy < 4) and (i > 1) do
-       begin
-         tmp := jzx * jzx - jzy * jzy + jcx;
-         jzy := 2.0 * jzx * jzy + jcy;
-         jzx := tmp;
-         i := i - 1;
-       end;
-       Self.ix:=x;
-       Self.iy:=y;
-       //MyImage.Canvas.Pixels[ix-myixmin,iy] := colors[i];
-       Self.MyImage.Canvas.Pixels[Self.ix-Self.myixmin,Self.iy]:=$FFFFFF div (Self.jmaxiterations*Self.Pallette)*i;
-     end;
-     Self.Synchronize(@ShowStatusX);
-   end;
-   Self.Synchronize(@CopyImage);
-   MyImage.Destroy;
+  if (Self.Fixmax <= 0) or (chunkHeight <= 0) then
+  begin
+    InterlockedExchange(fProgressPercent, 100);
+    if not Self.fForceTerminate then
+      Self.Synchronize(@ThreadFinished);
+    Exit;
+  end;
+
+  halfFixmax := Self.Fixmax * 0.5;
+  halfFiymax := Self.Fiymax * 0.5;
+  zoomVal    := DDToDouble(Self.zoom);
+  if zoomVal = 0.0 then zoomVal := 1.0;
+
+  invHalfZoomX := 2.0 / (0.5 * zoomVal * Self.Fixmax);
+  invHalfZoomY := 2.0 / (0.5 * zoomVal * Self.Fiymax);
+
+  useDoubleDouble := (Abs(invHalfZoomX) < 1e-12) or (Abs(invHalfZoomY) < 1e-12) or
+                     (Abs(Self.jcx.lo) > 0.0) or (Abs(Self.jcy.lo) > 0.0);
+
+  LUT := BuildPaletteLUT(Self.jmaxiterations, Self.Pallette);
+
+  if not useDoubleDouble then
+  begin
+    cx := DDToDouble(Self.jcx);
+    cy := DDToDouble(Self.jcy);
+
+    for y := Self.fmyiymin to Self.fmyiymax - 1 do
+    begin
+      if Self.fForceTerminate then Exit;
+
+      rowPtr := Form1.RowPointers[y];
+
+      for x := 0 to Self.Fixmax - 1 do
+      begin
+        if Self.fForceTerminate then Exit;
+
+        jzx := (x - halfFixmax) * invHalfZoomX + DDToDouble(Self.moveX);
+        jzy := (y - halfFiymax) * invHalfZoomY + DDToDouble(Self.moveY);
+        i := 0;
+
+        while (jzx * jzx + jzy * jzy < 4.0) and (i < Self.jmaxiterations) do
+        begin
+          tmp := jzx * jzx - jzy * jzy + cx;
+          jzy := 2.0 * jzx * jzy + cy;
+          jzx := tmp;
+          Inc(i);
+        end;
+
+        rowPtr[x] := LUT[i];
+      end;
+
+      InterlockedExchange(fProgressPercent, (100 * (y - Self.fmyiymin + 1)) div chunkHeight);
+      InterlockedIncrement(Form1.CompletedRows);
+    end;
+  end
+  else
+  begin
+    stepXDD := DDDivDouble(DDFromDouble(4.0), zoomVal * Self.Fixmax);
+    stepYDD := DDDivDouble(DDFromDouble(4.0), zoomVal * Self.Fiymax);
+
+    for y := Self.fmyiymin to Self.fmyiymax - 1 do
+    begin
+      if Self.fForceTerminate then Exit;
+
+      rowPtr := Form1.RowPointers[y];
+
+      for x := 0 to Self.Fixmax - 1 do
+      begin
+        if Self.fForceTerminate then Exit;
+
+        jzxDD := DDAdd(Self.moveX, DDMulDouble(stepXDD, x - halfFixmax));
+        jzyDD := DDAdd(Self.moveY, DDMulDouble(stepYDD, y - halfFiymax));
+        zx2DD := DDSqr(jzxDD);
+        zy2DD := DDSqr(jzyDD); // FIXED: was zyDD (uninitialized)
+        i := 0;
+
+        while ((zx2DD.hi + zy2DD.hi) < 4.0) and (i < Self.jmaxiterations) do
+        begin
+          jzyDD := DDAdd(DDMulDouble(DDMul(jzxDD, jzyDD), 2.0), Self.jcy);
+          jzxDD := DDAdd(DDSub(zx2DD, zy2DD), Self.jcx);
+          zx2DD := DDSqr(jzxDD);
+          zy2DD := DDSqr(jzyDD);
+          Inc(i);
+        end;
+
+        rowPtr[x] := LUT[i];
+      end;
+
+      InterlockedExchange(fProgressPercent, (100 * (y - Self.fmyiymin + 1)) div chunkHeight);
+      InterlockedIncrement(Form1.CompletedRows);
+    end;
+  end;
+
+  InterlockedExchange(fProgressPercent, 100);
+  if not Self.fForceTerminate then
+    Self.Synchronize(@ThreadFinished);
 end;
+
 
 { TForm1 }
-procedure TForm1.UpdateMandelbrotImage(ABitmap:TBitmap; Amyixmin, Amyixmax, Amyiymax: integer);
+
+procedure TForm1.CleanupThreads;
+var
+  i: integer;
+  AnyRunning: boolean;
 begin
-  //a critical section is needed to avoid multiple
-  //threads updating their rendered image slice at the same time
-  InitializeCriticalSection(ThreadLock);
-  try
-        if not saving then
-           MandelbrotImage.Canvas.CopyRect(Rect(Amyixmin,1,Amyixmax,Amyiymax),ABitmap.Canvas,Rect(1,1,Amyixmax-Amyixmin,Amyiymax))
-        else
-           Form2.SaveImage.Canvas.CopyRect(Rect(Amyixmin,1,Amyixmax,Amyiymax),ABitmap.Canvas,Rect(1,1,Amyixmax-Amyixmin,Amyiymax));
-        ProgressBar2.Position:=ProgressBar2.Position+1;
-        Form1.StopTime:=now;
-        Label31.Font.Color:=clWhite - ColorToRGB(MandelbrotImage.canvas.Pixels[10,10]);
-        Label31.Caption:='Rendering Mandelbrot set: '+FloatToStrF(ProgressBar2.Position*100/ProgressBar2.Max,ffNumber,3,2)+'%; Time: '+ FormatDateTime('h"h "n"m "s"s"', Form1.StopTime-Form1.StartTime);
-        ProgressBar2.Hint:=Label31.Caption;
-        if ProgressBar2.Position=ProgressBar2.Max then
-        begin
-                EnableAllControls;
-                JuliaSync:=False;
-                ThreadsDone:=true;
-        end;
-  finally
-        DeleteCriticalSection(ThreadLock);
+  for i := 0 to CPU - 1 do
+  begin
+    if Assigned(MThreads[i]) then MThreads[i].InitTerminate;
+    if Assigned(JThreads[i]) then JThreads[i].InitTerminate;
+  end;
+
+  repeat
+    AnyRunning := False;
+    CheckSynchronize(5);
+    for i := 0 to CPU - 1 do
+    begin
+      if Assigned(MThreads[i]) and (not MThreads[i].Finished) then AnyRunning := True;
+      if Assigned(JThreads[i]) and (not JThreads[i].Finished) then AnyRunning := True;
+    end;
+  until not AnyRunning;
+
+  for i := 0 to CPU - 1 do
+  begin
+    FreeAndNil(MThreads[i]);
+    FreeAndNil(JThreads[i]);
+  end;
+
+  FreeAndNil(RenderBitmap);
+end;
+
+procedure TForm1.OnRenderThreadDone;
+var
+  remaining: integer;
+begin
+  remaining := InterlockedDecrement(ActiveRenderThreads);
+  if remaining <= 0 then
+  begin
+    if Assigned(RenderBitmap) then
+    begin
+      case TimerSet of
+        M:
+          begin
+            if not saving then
+              MandelbrotImage.Picture.Bitmap.Assign(RenderBitmap)
+            else
+              Form2.SaveImage.Picture.Bitmap.Assign(RenderBitmap);
+            JuliaSync := False;
+          end;
+        J:
+          begin
+            if not saving then
+              JuliaImage.Picture.Bitmap.Assign(RenderBitmap)
+            else
+              Form2.SaveImage.Picture.Bitmap.Assign(RenderBitmap);
+          end;
+      end;
+      FreeAndNil(RenderBitmap);
+    end;
+
+    Form1.StopTime := now;
+    EnableAllControls;
+    ThreadsDone := True;
   end;
 end;
 
-procedure TForm1.UpdateJuliaImage(ABitmap:TBitmap; Amyixmin, Amyixmax, Amyiymax: integer);
-begin
-  //a critical section is needed to avoid multiple
-  //threads updating their rendered image slice at the same time
-  InitializeCriticalSection(ThreadLock);
-  try
-        if not saving then
-          JuliaImage.Canvas.CopyRect(Rect(Amyixmin,1,Amyixmax,Amyiymax),ABitmap.Canvas,Rect(1,1,Amyixmax-Amyixmin,Amyiymax))
-        else
-          Form2.SaveImage.Canvas.CopyRect(Rect(Amyixmin,1,Amyixmax,Amyiymax),ABitmap.Canvas,Rect(1,1,Amyixmax-Amyixmin,Amyiymax));
-          ProgressBar1.Position:=ProgressBar1.Position+1;
-          Form1.StopTime:=now;
-          Label31.Font.Color:=clWhite - ColorToRGB(JuliaImage.canvas.Pixels[10,10]);
-          Label31.Caption:='Rendering Julia set: '+FloatToStrF(ProgressBar1.Position*100/ProgressBar1.Max,ffNumber,3,2)+'%; Time: '+ FormatDateTime('h"h "n"m "s"s"', Form1.StopTime-Form1.StartTime);
-          ProgressBar1.Hint:=Label31.Caption;
-          if ProgressBar1.Position=ProgressBar1.Max then
-                begin
-                        EnableAllControls;
-                        //Form1.JuliaSync:=False;
-                        ThreadsDone:=true;
-                end;
-  finally
-        DeleteCriticalSection(ThreadLock);
-  end;
-end;
+
 procedure TForm1.EnableAllControls;
 begin
-   Form1.BorderIcons:=[biMaximize, biMinimize, biSystemMenu];
-   RadioGroup1.Enabled:=true;
-   Edit1.Enabled:=true;
-   UpDown1.Enabled:=true;
-   BitBtn2.Enabled:=true;
-   BitBtn3.Enabled:=true;
-   Timer1.Enabled:=false;
+  Form1.BorderIcons := [biMaximize, biMinimize, biSystemMenu];
+  RadioGroup1.Enabled := True;
+  Edit1.Enabled := True;
+  UpDown1.Enabled := True;
+  BitBtn2.Enabled := True;
+  BitBtn3.Enabled := True;
+  Timer1.Enabled := False;
+  Timer1Timer(nil);
 end;
+
 procedure TForm1.DisableAllControls;
 begin
-  Form1.BorderIcons:=[biSystemMenu];
-  RadioGroup1.Enabled:=false;
-  Edit1.Enabled:=false;
-  UpDown1.Enabled:=false;
-  BitBtn2.Enabled:=false;
-  BitBtn3.Enabled:=false;
-  Timer1.Enabled:=true;
+  Form1.BorderIcons := [biSystemMenu];
+  RadioGroup1.Enabled := False;
+  Edit1.Enabled := False;
+  UpDown1.Enabled := False;
+  BitBtn2.Enabled := False;
+  BitBtn3.Enabled := False;
+  Timer1.Enabled := True;
 end;
+
 {$IFDEF UNIX}
-function sysconf(i:cint):clong;cdecl;external name 'sysconf';
+function sysconf(i: cint): clong; cdecl; external name 'sysconf';
 {$ENDIF}
 
 procedure TForm1.FormCreate(Sender: TObject);
-
 var
-  LocalCPU, i:integer;
+  LocalCPU, i: integer;
 begin
-  LocalCPU:= {$IFDEF WINDOWS} GetCPUCount(); {$ENDIF}
-             {$IFDEF UNIX}    sysconf(83);   {$ENDIF}
+  LocalCPU := {$IFDEF WINDOWS} GetCPUCount(); {$ENDIF}
+              {$IFDEF UNIX}    sysconf(83);   {$ENDIF}
   if LocalCPU > 2 then
-     CPU:=LocalCPU -2
+    CPU := LocalCPU - 2
   else
-     CPU:=LocalCPU;
+    CPU := LocalCPU;
   try
-    if Paramcount<>0 then
+    if Paramcount <> 0 then
     begin
-      if (StrToInt(paramstr(1)) <= 2*(CPU+2)) and
+      if (StrToInt(paramstr(1)) <= 2 * (CPU + 2)) and
          (StrToInt(paramstr(1)) <> 0) then
-             CPU:=StrToInt(paramstr(1));
+        CPU := StrToInt(paramstr(1));
     end;
   except
-
   end;
-  VisibleControlPanel:=true;
+  VisibleControlPanel := True;
+  Timer1.Interval := 50;
 
+  Caption := 'Fractals on ' + IntToStr(CPU) + ' threads (128-bit DD)';
+  SetLength(MThreads, CPU);
+  SetLength(JThreads, CPU);
 
-  Caption := 'Fractals on '+IntToStr(CPU)+' threads';
-  //set number or threads
-  SetLength(MThreads,CPU);
-  SetLength(JThreads,CPU);
-  //arrange images a little bit
-  JuliaImage.Picture.Bitmap.PixelFormat:=pf24bit;
-  MandelbrotImage.Picture.Bitmap.PixelFormat:=pf24bit;
-  JuliaImage.Align:=alClient;
-  MandelbrotImage.Align:=alClient;
+  JuliaImage.Picture.Bitmap.PixelFormat := pf24bit;
+  MandelbrotImage.Picture.Bitmap.PixelFormat := pf24bit;
+  JuliaImage.Align := alClient;
+  MandelbrotImage.Align := alClient;
 
-  ASaveZoom:=StrToInt(Label32.Caption);
-  ThreadsDone:=True;
+  ASaveZoom := StrToInt(Label32.Caption);
+  ThreadsDone := True;
   JuliaImage.Hide;
-  JuliaSync:=False;
-  //compute number of progressbars for threads and display them on the form
-  SetLength(MandelProgress,CPU);
-  ProgressBar2.Max:=CPU;
-  SetLength(JuliaProgress,CPU);
-  ProgressBar1.Max:=CPU;
-  for i:=0 to CPU-1 do
+  JuliaSync := False;
+
+  SetLength(MandelProgress, CPU);
+  ProgressBar2.Max := CPU;
+  SetLength(JuliaProgress, CPU);
+  ProgressBar1.Max := CPU;
+
+  for i := 0 to CPU - 1 do
   begin
-    Mandelprogress[i]:=TProgressBar.Create(nil);
-    MandelProgress[i].Parent:=Form1.Panel5;
-    MandelProgress[i].Left:=(Panel5.Width-5) div CPU*i+5;
-    MandelProgress[i].Width:=(Panel5.Width-5) div CPU-1;
-    MandelProgress[i].Height:=18;
-    MandelProgress[i].Top:=ProgressBar2.Top-22;
-    MandelProgress[i].Enabled:=True;
-    MandelProgress[i].Visible:=True;
-    MandelProgress[i].Style:=pbstNormal;
-    MandelProgress[i].Smooth:=False;
-    MandelProgress[i].Hint:='Thread #'+IntToStr(i+1)+ ' progress';
-    MandelProgress[i].ShowHint:=True;
-    MandelProgress[i].BorderWidth:=1;
-    MandelProgress[i].Orientation:=pbVertical;
-  end;
-    for i:=0 to CPU-1 do
-  begin
-    JuliaProgress[i]:=TProgressBar.Create(nil);
-    JuliaProgress[i].Parent:=Form1.Panel7;
-    JuliaProgress[i].Left:=(Panel7.Width-5) div CPU*i+5;
-    JuliaProgress[i].Width:=(Panel7.Width-5) div CPU-1;
-    JuliaProgress[i].Height:=18;
-    JuliaProgress[i].Top:=ProgressBar1.Top-22;
-    JuliaProgress[i].Enabled:=True;
-    JuliaProgress[i].Visible:=True;
-    JuliaProgress[i].Style:=pbstNormal;
-    JuliaProgress[i].Smooth:=False;
-    JuliaProgress[i].Hint:='Thread #'+IntToStr(i+1)+ ' progress';
-    JuliaProgress[i].ShowHint:=True;
-    JuliaProgress[i].BorderWidth:=1;
-    JuliaProgress[i].Orientation:=pbVertical;
+    MandelProgress[i] := TProgressBar.Create(Self);
+    MandelProgress[i].Parent := Form1.Panel5;
+    MandelProgress[i].Left := (Panel5.Width - 5) div CPU * i + 5;
+    MandelProgress[i].Width := (Panel5.Width - 5) div CPU - 1;
+    MandelProgress[i].Height := 18;
+    MandelProgress[i].Top := ProgressBar2.Top - 22;
+    MandelProgress[i].Enabled := True;
+    MandelProgress[i].Visible := True;
+    MandelProgress[i].Style := pbstNormal;
+    MandelProgress[i].Smooth := False;
+    MandelProgress[i].Hint := 'Thread #' + IntToStr(i + 1) + ' progress';
+    MandelProgress[i].ShowHint := True;
+    MandelProgress[i].BorderWidth := 1;
+    MandelProgress[i].Orientation := pbVertical;
   end;
 
-  MandelbrotImage.Canvas.Brush.Color:=clWhite;
-  MandelbrotImage.Canvas.AutoRedraw:=True;
-  JuliaImage.Canvas.Brush.Color:=clWhite;
-  JuliaImage.Canvas.AutoRedraw:=True;
+  for i := 0 to CPU - 1 do
+  begin
+    JuliaProgress[i] := TProgressBar.Create(Self);
+    JuliaProgress[i].Parent := Form1.Panel7;
+    JuliaProgress[i].Left := (Panel7.Width - 5) div CPU * i + 5;
+    JuliaProgress[i].Width := (Panel7.Width - 5) div CPU - 1;
+    JuliaProgress[i].Height := 18;
+    JuliaProgress[i].Top := ProgressBar1.Top - 22;
+    JuliaProgress[i].Enabled := True;
+    JuliaProgress[i].Visible := True;
+    JuliaProgress[i].Style := pbstNormal;
+    JuliaProgress[i].Smooth := False;
+    JuliaProgress[i].Hint := 'Thread #' + IntToStr(i + 1) + ' progress';
+    JuliaProgress[i].ShowHint := True;
+    JuliaProgress[i].BorderWidth := 1;
+    JuliaProgress[i].Orientation := pbVertical;
+  end;
+
+  MandelbrotImage.Canvas.Brush.Color := clWhite;
+  MandelbrotImage.Canvas.AutoRedraw := True;
+  JuliaImage.Canvas.Brush.Color := clWhite;
+  JuliaImage.Canvas.AutoRedraw := True;
   UpdateDefaultParameters();
   UpdateInfo();
-  x1:=1;
-  x2:=1;
-  y1:=1;
-  y2:=1;
-  MandelbrotDrawed:=False;
-  Pallette:=1;
+  x1 := 1;
+  x2 := 1;
+  y1 := 1;
+  y2 := 1;
+  MandelbrotDrawed := False;
+  Pallette := 1;
 end;
 
 procedure TForm1.UpdateInfo();
 begin
-  //Mandelbrot
-  Mcx1minLabel.Caption :='cx1='+FloatToStrF(cxminabs,ffnumber,2,6);
-  Mcx2minLabel.Caption :='cx2='+FloatToStrF(cxmaxabs,ffnumber,2,6);
-  Mcy1minLabel.Caption :='cy1='+FloatToStrF(cyminabs,ffnumber,2,6);
-  Mcy2minLabel.Caption :='cy2='+FloatToStrF(cymaxabs,ffnumber,2,6);
-  Mcx1minLabel.Hint :='cx1='+FloatToStrF(cxminabs,ffnumber,2,22);
-  Mcx2minLabel.Hint :='cx2='+FloatToStrF(cxmaxabs,ffnumber,2,22);
-  Mcy1minLabel.Hint :='cy1='+FloatToStrF(cyminabs,ffnumber,2,22);
-  Mcy2minLabel.Hint :='cy2='+FloatToStrF(cymaxabs,ffnumber,2,22);
-  Mcx1curLabel.Caption  :='cx1='+FloatToStrF(cxmin,ffnumber,2,4);
-  Mcx2curLabel.Caption :='cx2='+FloatToStrF(cxmax,ffnumber,2,4);
-  Mcy1curLabel.Caption :='cy1='+FloatToStrF(cymin,ffnumber,2,4);
-  Mcy2curLabel.Caption :='cy2='+FloatToStrF(cymax,ffnumber,2,4);
-  Mcx1curLabel.Hint  :='cx1='+FloatToStrF(cxmin,ffnumber,2,22);
-  Mcx2curLabel.Hint :='cx2='+FloatToStrF(cxmax,ffnumber,2,22);
-  Mcy1curLabel.Hint :='cy1='+FloatToStrF(cymin,ffnumber,2,22);
-  Mcy2curLabel.Hint :='cy2='+FloatToStrF(cymax,ffnumber,2,22);
-  MTopLeftCoordinatesLabel.Caption  :='Top Left: ('+IntToStr(x1)+', '+IntToStr(y1)+')';
-  MCurrentCoordinatesLabel.Caption  :='Current:  ('+IntToStr(x2)+', '+IntToStr(y2)+')';
-  MResolutionLabel.Caption :='Resolution: '+IntToStr(ixmax)+' x '+IntToStr(iymax)+ ' pixels';
-  MZoomLabel.Caption :='Zoom='+FloatToStrF(MZoom,ffnumber,2,2);
-  //Julia
-  JcxLabel.Caption :='cx='+FloatToStrF(jcx,ffnumber,2,22);
-  JcyLabel.Caption :='cy='+FloatToStrF(jcy,ffnumber,2,22);
-  JX1Label.Caption :='Top Left: ('+IntToStr(jx1)+', '+IntToStr(jy1)+')';
-  JX2Label.Caption :='Current:  ('+IntToStr(jx2)+', '+IntToStr(jy2)+')';
-  JZoomLabel.Caption :='Zoom='+FloatToStrF(Zoom,ffnumber,2,2);
-  JPanXLabel.Caption :='Pan X='+FloatToStrF(MoveX,ffnumber,2,2);
-  JPanYLabel.Caption :='Pan Y='+FloatToStrF(MoveY,ffnumber,2,2);
-  JPanXLabel.Hint :='Pan X='+FloatToStrF(MoveX,ffnumber,2,22);
-  JPanYLabel.Hint :='Pan Y='+FloatToStrF(MoveY,ffnumber,2,22);
+  // Mandelbrot
+  Mcx1minLabel.Caption := 'cx1=' + FloatToStrF(DDToDouble(cxminabs), ffnumber, 2, 6);
+  Mcx2minLabel.Caption := 'cx2=' + FloatToStrF(DDToDouble(cxmaxabs), ffnumber, 2, 6);
+  Mcy1minLabel.Caption := 'cy1=' + FloatToStrF(DDToDouble(cyminabs), ffnumber, 2, 6);
+  Mcy2minLabel.Caption := 'cy2=' + FloatToStrF(DDToDouble(cymaxabs), ffnumber, 2, 6);
+  Mcx1minLabel.Hint := 'cx1=' + DDToFullString(cxminabs);
+  Mcx2minLabel.Hint := 'cx2=' + DDToFullString(cxmaxabs);
+  Mcy1minLabel.Hint := 'cy1=' + DDToFullString(cyminabs);
+  Mcy2minLabel.Hint := 'cy2=' + DDToFullString(cymaxabs);
+
+  Mcx1curLabel.Caption := 'cx1=' + FloatToStrF(DDToDouble(cxmin), ffnumber, 2, 4);
+  Mcx2curLabel.Caption := 'cx2=' + FloatToStrF(DDToDouble(cxmax), ffnumber, 2, 4);
+  Mcy1curLabel.Caption := 'cy1=' + FloatToStrF(DDToDouble(cymin), ffnumber, 2, 4);
+  Mcy2curLabel.Caption := 'cy2=' + FloatToStrF(DDToDouble(cymax), ffnumber, 2, 4);
+  Mcx1curLabel.Hint := 'cx1=' + DDToFullString(cxmin);
+  Mcx2curLabel.Hint := 'cx2=' + DDToFullString(cxmax);
+  Mcy1curLabel.Hint := 'cy1=' + DDToFullString(cymin);
+  Mcy2curLabel.Hint := 'cy2=' + DDToFullString(cymax);
+
+  MTopLeftCoordinatesLabel.Caption := 'Top Left: (' + IntToStr(x1) + ', ' + IntToStr(y1) + ')';
+  MCurrentCoordinatesLabel.Caption := 'Current:  (' + IntToStr(x2) + ', ' + IntToStr(y2) + ')';
+  MResolutionLabel.Caption := 'Resolution: ' + IntToStr(ixmax) + ' x ' + IntToStr(iymax) + ' pixels';
+  MZoomLabel.Caption := 'Zoom=' + FloatToStrF(MZoom, ffExponent, 4, 2);
+
+  // Julia
+  JcxLabel.Caption := 'cx=' + FloatToStrF(DDToDouble(jcx), ffnumber, 2, 16);
+  JcyLabel.Caption := 'cy=' + FloatToStrF(DDToDouble(jcy), ffnumber, 2, 16);
+  JcxLabel.Hint := 'cx=' + DDToFullString(jcx);
+  JcyLabel.Hint := 'cy=' + DDToFullString(jcy);
+
+  JX1Label.Caption := 'Top Left: (' + IntToStr(jx1) + ', ' + IntToStr(jy1) + ')';
+  JX2Label.Caption := 'Current:  (' + IntToStr(jx2) + ', ' + IntToStr(jy2) + ')';
+  JZoomLabel.Caption := 'Zoom=' + FloatToStrF(DDToDouble(zoom), ffExponent, 4, 2);
+  JPanXLabel.Caption := 'Pan X=' + FloatToStrF(DDToDouble(MoveX), ffnumber, 2, 4);
+  JPanYLabel.Caption := 'Pan Y=' + FloatToStrF(DDToDouble(MoveY), ffnumber, 2, 4);
+  JPanXLabel.Hint := 'Pan X=' + DDToFullString(MoveX);
+  JPanYLabel.Hint := 'Pan Y=' + DDToFullString(MoveY);
 
   if JuliaSync then
   begin
-    JDrawingLabel.Caption:='Drawing Corresponding Julia Set With:';
-    RadioGroup1.Items[1]:='Corresponding Julia Set';
-    Panel8.Font.Color:=clRed;
-    Panel7.BevelColor:=clRed;
-    Panel8.BevelColor:=clRed;
-    Panel13.BevelColor:=clRed;
-    Panel14.BevelColor:=clRed;
-    Label7.Font.Color:=clRed;
-    Label20.Font.Color:=clRed;
-    JDrawingLabel.Font.Color:=clRed;
+    JDrawingLabel.Caption := 'Drawing Corresponding Julia Set With:';
+    RadioGroup1.Items[1] := 'Corresponding Julia Set';
+    Panel8.Font.Color := clRed;
+    Panel7.BevelColor := clRed;
+    Panel8.BevelColor := clRed;
+    Panel13.BevelColor := clRed;
+    Panel14.BevelColor := clRed;
+    Label7.Font.Color := clRed;
+    Label20.Font.Color := clRed;
+    JDrawingLabel.Font.Color := clRed;
   end
   else
   begin
-    JDrawingLabel.Caption:='Drawing Default Julia Set With:';
-    RadioGroup1.Items[1]:='Default Julia Set';
-    Panel8.Font.Color:=clGreen;
-    Panel7.BevelColor:=clGreen;
-    Panel8.BevelColor:=clGreen;
-    Panel13.BevelColor:=clGreen;
-    Panel14.BevelColor:=clGreen;
-    Label7.Font.Color:=clGreen;
-    Label20.Font.Color:=clGreen;
-    JDrawingLabel.Font.Color:=clGreen;
+    JDrawingLabel.Caption := 'Drawing Default Julia Set With:';
+    RadioGroup1.Items[1] := 'Default Julia Set';
+    Panel8.Font.Color := clGreen;
+    Panel7.BevelColor := clGreen;
+    Panel8.BevelColor := clGreen;
+    Panel13.BevelColor := clGreen;
+    Panel14.BevelColor := clGreen;
+    Label7.Font.Color := clGreen;
+    Label20.Font.Color := clGreen;
+    JDrawingLabel.Font.Color := clGreen;
   end;
 end;
 
-procedure TForm1.UpdateInfoNonCommitted(acx1,acx2,acy1,acy2:extended);
+procedure TForm1.UpdateInfoNonCommitted(const acx1, acx2, acy1, acy2: TDDouble);
 begin
-  //Mandelbrot
-  Mcx1curLabel.Caption  :='cx1='+FloatToStrF(acx1,ffnumber,2,4);
-  Mcx2curLabel.Caption :='cx2='+FloatToStrF(acx2,ffnumber,2,4);
-  Mcy1curLabel.Caption :='cy1='+FloatToStrF(acy1,ffnumber,2,4);
-  Mcy2curLabel.Caption :='cy2='+FloatToStrF(acy2,ffnumber,2,4);
-  Mcx1curLabel.Hint  :='cx1='+FloatToStrF(acx1,ffnumber,2,22);
-  Mcx2curLabel.Hint :='cx2='+FloatToStrF(acx2,ffnumber,2,22);
-  Mcy1curLabel.Hint :='cy1='+FloatToStrF(acy1,ffnumber,2,22);
-  Mcy2curLabel.Hint :='cy2='+FloatToStrF(acy2,ffnumber,2,22);
+  Mcx1curLabel.Caption := 'cx1=' + FloatToStrF(DDToDouble(acx1), ffnumber, 2, 4);
+  Mcx2curLabel.Caption := 'cx2=' + FloatToStrF(DDToDouble(acx2), ffnumber, 2, 4);
+  Mcy1curLabel.Caption := 'cy1=' + FloatToStrF(DDToDouble(acy1), ffnumber, 2, 4);
+  Mcy2curLabel.Caption := 'cy2=' + FloatToStrF(DDToDouble(acy2), ffnumber, 2, 4);
+  Mcx1curLabel.Hint := 'cx1=' + DDToFullString(acx1);
+  Mcx2curLabel.Hint := 'cx2=' + DDToFullString(acx2);
+  Mcy1curLabel.Hint := 'cy1=' + DDToFullString(acy1);
+  Mcy2curLabel.Hint := 'cy2=' + DDToFullString(acy2);
 end;
+
 procedure TForm1.UpdateDefaultParameters();
 begin
-//Julia
-    jcx := -0.7;
-    jcy :=  0.27015;
-    zoom:=1;
-    moveX:=0;
-    moveY:=0;
+  // Julia
+  jcx   := DDFromDouble(-0.7);
+  jcy   := DDFromDouble(0.27015);
+  zoom  := DDFromDouble(1.0);
+  moveX := DDFromDouble(0.0);
+  moveY := DDFromDouble(0.0);
 
-//Mandelbrot
-    cxmin := -2.01;
-    cxmax :=  2.01;
-    cymin := -2.01;
-    cymax :=  2.01;
-    cxminabs := -2.01;
-    cxmaxabs :=  2.01;
-    cyminabs := -2.01;
-    cymaxabs :=  2.01;
-    MZoom:=1;
+  // Mandelbrot
+  cxmin    := DDFromDouble(-2.01);
+  cxmax    := DDFromDouble(2.01);
+  cymin    := DDFromDouble(-2.01);
+  cymax    := DDFromDouble(2.01);
+  cxminabs := cxmin;
+  cxmaxabs := cxmax;
+  cyminabs := cymin;
+  cymaxabs := cymax;
+  MZoom    := 1.0;
 end;
-
 
 procedure TForm1.MandelbrotImageMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
   if saving then exit;
-case Button of
-  mbleft:
-    begin
-      if Shift=[ssShift, ssLeft] then
+  case Button of
+    mbleft:
       begin
-          //Mandelbrot
+        if Shift = [ssShift, ssLeft] then
+        begin
           x1 := X;
           y1 := Y;
-          if (x2=x1) then inc(x2);
-          if (y2=y1) then inc(y2);
-          Shape1.Height:=0;
-          Shape1.Width:=0;
-          Shape1.Left:=x1;
-          Shape1.Top:=y1;
+          x2 := X + 1;
+          y2 := Y + 1;
+          Shape1.Height := 0;
+          Shape1.Width := 0;
+          Shape1.Left := x1;
+          Shape1.Top := y1;
           Shape1.Show;
-          if cxmaxabs=cxminabs then
+          if (DDToDouble(DDSub(cxmaxabs, cxminabs)) = 0.0) or (DDToDouble(DDSub(cymaxabs, cyminabs)) = 0.0) then
           begin
-            MessageBox(0,PChar('Max zoom reached.'),PChar('The end'),MB_ICONWARNING);
+            MessageBox(0, PChar('Max zoom reached.'), PChar('The end'), MB_ICONWARNING);
             Shape1.Hide;
             Exit;
           end
           else
           begin
-            cxmin := x1/(MandelbrotImage.Width/(cxmaxabs-cxminabs))-cxmaxabs;
-            cxmax := x2/(MandelbrotImage.Width/(cxmaxabs-cxminabs))-cxmaxabs;
-            cymin := - (y1/(MandelbrotImage.Height/(cymaxabs-cyminabs)) - cymaxabs);
-            cymax := - (y2/(MandelbrotImage.Height/(cymaxabs-cyminabs)) - cymaxabs);
+            cxmin := DDInterp(cxminabs, cxmaxabs, x1, MandelbrotImage.Width);
+            cxmax := DDInterp(cxminabs, cxmaxabs, x2, MandelbrotImage.Width);
+            cymin := DDInterp(cyminabs, cymaxabs, y1, MandelbrotImage.Height);
+            cymax := DDInterp(cyminabs, cymaxabs, y2, MandelbrotImage.Height);
             UpdateInfo();
           end;
-          Shape1.Canvas.CopyRect(Rect(0,0,Shape1.Width,Shape1.Height),MandelbrotImage.Canvas,Rect(x1,y1,x2,y2));
-       end;
-    end;
-  mbRight:
-    begin
-      //Mandelbrot
-      //set values for the related Julia set
-      jcx:=acxmax;
-      jcy:=acymax;
-      zoom:=1;
-      MoveX:=0;
-      MoveY:=0;
-      JuliaSync:=True;
-      RadioGroup1.ItemIndex:=1;
-      UpdateInfo();
-      sleep(1000);
-      //weird happening: mouse down on MandelbrotImage triggers Mouse up on JuliaImage
-      //Setting the above tells the system the mouse was pressed on Mandelbrot.
-      Form1.MouseDownFromMandelbrot:=True;
-    end;
+        end;
+      end;
+    mbRight:
+      begin
+        jcx := DDInterp(cxminabs, cxmaxabs, X, MandelbrotImage.Width);
+        jcy := DDInterp(cyminabs, cymaxabs, Y, MandelbrotImage.Height);
+        zoom := DDFromDouble(1.0);
+        MoveX := DDFromDouble(0.0);
+        MoveY := DDFromDouble(0.0);
+        JuliaSync := True;
+        Form1.MouseDownFromMandelbrot := True;
+        RadioGroup1.ItemIndex := 1;
+        ixmax := JuliaImage.Width;
+        iymax := JuliaImage.Height;
+        UpdateInfo();
+        BitBtn2Click(Nil);
+      end;
   end;
 end;
 
-procedure TForm1.MandelbrotImageMouseMove(Sender: TObject; Shift: TShiftState; X,
-  Y: Integer);
+
+procedure TForm1.MandelbrotImageMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
 var
   divergence: string;
-
+  iterCount, maxIter: integer;
+  curCx, curCy: TDDouble;
 begin
-  //Mandelbrot
   if saving then exit;
-    if (cxmaxabs-cxminabs=0) or
-       (cymaxabs-cyminabs=0) then
-       begin
-         exit;
-       end
+  if (DDToDouble(DDSub(cxmaxabs, cxminabs)) = 0.0) or (DDToDouble(DDSub(cymaxabs, cyminabs)) = 0.0) then
+    exit;
+
+  maxIter := StrToIntDef(Edit1.Text, 200);
+  if maxIter <= 0 then maxIter := 1;
+
+  if (X >= 0) and (X < MandelbrotImage.Width) and (Y >= 0) and (Y < MandelbrotImage.Height) then
+  begin
+    curCx := DDInterp(cxminabs, cxmaxabs, X, MandelbrotImage.Width);
+    curCy := DDInterp(cyminabs, cymaxabs, Y, MandelbrotImage.Height);
+    iterCount := CalcMandelbrotIterations(curCx, curCy, maxIter);
+    if iterCount >= maxIter then
+      divergence := 'none'
     else
-       begin
-         divergence:=(Self.MandelbrotImage.Canvas.Pixels[X,Y]*StrToInt(Edit1.Text) div $FFFFFF).ToString;
-         if divergence.ToInteger()/StrToInt(Edit1.Text)> 0.9999 then divergence:='none';
-         MDivergenceLabel.Caption:='Divergence: '+divergence;
+      divergence := IntToStr(iterCount);
+    MDivergenceLabel.Caption := 'Divergence: ' + divergence;
+  end;
 
-         x2 := X;
-         y2 := Y;
-         if (x2>ixmax) then x2:=ixmax;
-         if (y2>iymax) then y2:=iymax;
-         if (x2=x1) then inc(x2);
-         if (y2=y1) then inc(y2);
-         if (x2=0) then x2:=1
-         else if (y2=0) then y2:=1
-         else
-         if Shift = [ssShift, ssLeft] then
-         begin
-            cxmin := x1/(MandelbrotImage.Width/(cxmaxabs-cxminabs))-cxmaxabs;
-            cxmax := x2/(MandelbrotImage.Width/(cxmaxabs-cxminabs))-cxmaxabs;
-            cymin := - (y1/(MandelbrotImage.Height/(cymaxabs-cyminabs)) - cymaxabs);
-            cymax := - (y2/(MandelbrotImage.Height/(cymaxabs-cyminabs)) - cymaxabs);
-            UpdateInfo();
-            //Shape1.Canvas.Unlock;
-            Shape1.Left:=x1;
-            Shape1.Top:=y1;
-            Shape1.Width:=x2-x1;
-            Shape1.Height:=y2-y1;
-            //Shape1.Canvas.CopyRect(Rect(0,0,Shape1.Width,Shape1.Height),MandelbrotImage.Canvas,Rect(x1,y1,x2,y2));
-            //Shape1.Canvas.Lock;
-         end
-       else
-       begin
-          acxmin := x1/(MandelbrotImage.Width/(cxmaxabs-cxminabs))-cxmaxabs;
-          acxmax := x2/(MandelbrotImage.Width/(cxmaxabs-cxminabs))-cxmaxabs;
-          acymin := - (y1/(MandelbrotImage.Height/(cymaxabs-cyminabs)) - cymaxabs);
-          acymax := - (y2/(MandelbrotImage.Height/(cymaxabs-cyminabs)) - cymaxabs);
-          UpdateInfo();
-          UpdateInfoNonCommitted(acxmin,acxmax,acymin,acymax);
-       end;
+  x2 := X;
+  y2 := Y;
+  if (x2 > ixmax) then x2 := ixmax;
+  if (y2 > iymax) then y2 := iymax;
+  if (x2 = x1) then inc(x2);
+  if (y2 = y1) then inc(y2);
+  if (x2 <= 0) then x2 := 1;
+  if (y2 <= 0) then y2 := 1;
 
-
-       end;
+  if Shift = [ssShift, ssLeft] then
+  begin
+    cxmin := DDInterp(cxminabs, cxmaxabs, x1, MandelbrotImage.Width);
+    cxmax := DDInterp(cxminabs, cxmaxabs, x2, MandelbrotImage.Width);
+    cymin := DDInterp(cyminabs, cymaxabs, y1, MandelbrotImage.Height);
+    cymax := DDInterp(cyminabs, cymaxabs, y2, MandelbrotImage.Height);
+    UpdateInfo();
+    Shape1.Left := Min(x1, x2);
+    Shape1.Top := Min(y1, y2);
+    Shape1.Width := Abs(x2 - x1);
+    Shape1.Height := Abs(y2 - y1);
+  end
+  else
+  begin
+    acxmin := DDInterp(cxminabs, cxmaxabs, x1, MandelbrotImage.Width);
+    acxmax := DDInterp(cxminabs, cxmaxabs, x2, MandelbrotImage.Width);
+    acymin := DDInterp(cyminabs, cymaxabs, y1, MandelbrotImage.Height);
+    acymax := DDInterp(cyminabs, cymaxabs, y2, MandelbrotImage.Height);
+    UpdateInfo();
+    UpdateInfoNonCommitted(acxmin, acxmax, acymin, acymax);
+  end;
 end;
 
 procedure TForm1.MandelbrotImageMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
+var
+  tmp: TDDouble;
 begin
   if saving then exit;
-  if (Button = mbLeft) and (Shift=[ssShift]) then
+  if (Button = mbLeft) and (Shift = [ssShift]) then
   begin
-      //Mandelbrot
-          cxminabs := - cxmax; //nush de ce sunt cu minus si inversate
-          cxmaxabs := - cxmin;
-          cyminabs := cymax; //inversate din cauza axei y
-          cymaxabs := cymin;
-          Shape1.Hide;
-          if (cxmaxabs-cxminabs=0) or
-          (cymaxabs-cyminabs=0) then
-          begin
-            MessageBox(0,PChar('Max zoom reached.'),PChar('The end'),MB_ICONWARNING);
-            Exit;
-          end;
-          if ((x2<>x1) and (y2<>y1) and MandelbrotDrawed) then BitBtn2Click(Nil);
-          MZoom:=MZoom*Min((ixmax)/(x2-x1),(iymax)/(y2-y1))*0.95;
+    Shape1.Hide;
+    if DDToDouble(cxmin) > DDToDouble(cxmax) then
+    begin
+      tmp := cxmin;
+      cxmin := cxmax;
+      cxmax := tmp;
+    end;
+    if DDToDouble(cymin) > DDToDouble(cymax) then
+    begin
+      tmp := cymin;
+      cymin := cymax;
+      cymax := tmp;
+    end;
+
+    cxminabs := cxmin;
+    cxmaxabs := cxmax;
+    cyminabs := cymin;
+    cymaxabs := cymax;
+
+    if (DDToDouble(DDSub(cxmaxabs, cxminabs)) = 0.0) or (DDToDouble(DDSub(cymaxabs, cyminabs)) = 0.0) then
+    begin
+      MessageBox(0, PChar('Max zoom reached.'), PChar('The end'), MB_ICONWARNING);
+      Exit;
+    end;
+
+    if (Abs(x2 - x1) > 2) and (Abs(y2 - y1) > 2) and MandelbrotDrawed then
+    begin
+      MZoom := MZoom * Min(ixmax / Abs(x2 - x1), iymax / Abs(y2 - y1));
+      UpdateInfo();
+      BitBtn2Click(Nil);
+    end;
   end;
 end;
 
 procedure TForm1.MandelbrotImageResize(Sender: TObject);
 begin
-  ixmax:=MandelbrotImage.Width;
-  iymax:=MandelbrotImage.Height;
+  ixmax := MandelbrotImage.Width;
+  iymax := MandelbrotImage.Height;
   MandelbrotImage.Picture.Bitmap.SetSize(ixmax, iymax);
-
 end;
-
-
 procedure TForm1.JuliaImageMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
-//Julia
   if saving then exit;
   case Button of
-  mbleft:
-    begin
-      if Shift=[SSShift, ssLeft] then
+    mbleft:
       begin
-        jx1 := X;
-        jy1 := Y;
-        Shape1.Height:=0;
-        Shape1.Width:=0;
-        Shape1.Left:=jx1;
-        Shape1.Top:=jy1;
-        Shape1.Show;
-        UpdateInfo();
+        if Shift = [SSShift, ssLeft] then
+        begin
+          jx1 := X;
+          jy1 := Y;
+          Shape1.Height := 0;
+          Shape1.Width := 0;
+          Shape1.Left := jx1;
+          Shape1.Top := jy1;
+          Shape1.Show;
+          UpdateInfo();
+        end;
       end;
-    end;
-  mbright: Form1.MouseDownFromMandelbrot:=False;
+    mbright: Form1.MouseDownFromMandelbrot := False;
   end;
 end;
 
-procedure TForm1.JuliaImageMouseMove(Sender: TObject; Shift: TShiftState; X,
-  Y: Integer);
+procedure TForm1.JuliaImageMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
 var
-  divergence:String;
+  divergence: String;
+  iterCount, maxIter: integer;
+  curZxDD, curZyDD: TDDouble;
+  stepXDD, stepYDD: TDDouble;
+  zoomVal: Double;
 begin
-  //Julia
-    if saving then exit;
-    jx2 := X;
-    jy2 := Y;
-    if (jx2>ixmax) then jx2:=ixmax;
-    if (jy2>iymax) then jy2:=iymax;
-    if (jx2=x1) then inc(jx2);
-    if (jy2=y1) then inc(jy2);
-    if (jx2=0) then jx2:=1
+  if saving then exit;
+  jx2 := X;
+  jy2 := Y;
+  if (jx2 > ixmax) then jx2 := ixmax;
+  if (jy2 > iymax) then jy2 := iymax;
+  if (jx2 = jx1) then inc(jx2);
+  if (jy2 = jy1) then inc(jy2);
+  if (jx2 <= 0) then jx2 := 1;
+  if (jy2 <= 0) then jy2 := 1;
+
+  maxIter := StrToIntDef(Edit1.Text, 200);
+  if maxIter <= 0 then maxIter := 1;
+
+  if (X >= 0) and (X < JuliaImage.Width) and (Y >= 0) and (Y < JuliaImage.Height) and (ixmax > 0) and (iymax > 0) then
+  begin
+    zoomVal := DDToDouble(zoom);
+    if zoomVal = 0.0 then zoomVal := 1.0;
+    stepXDD := DDDivDouble(DDFromDouble(4.0), zoomVal * ixmax);
+    stepYDD := DDDivDouble(DDFromDouble(4.0), zoomVal * iymax);
+    curZxDD := DDAdd(moveX, DDMulDouble(stepXDD, X - ixmax * 0.5));
+    curZyDD := DDAdd(moveY, DDMulDouble(stepYDD, Y - iymax * 0.5));
+
+    iterCount := CalcJuliaIterations(curZxDD, curZyDD, jcx, jcy, maxIter);
+    if iterCount >= maxIter then
+      divergence := 'none'
     else
-    if (jy2=0) then
-       jy2:=1;
-    divergence:=(Self.JuliaImage.Canvas.Pixels[X,Y]*StrToInt(Edit1.Text) div $FFFFFF).ToString;
-    if divergence.ToInteger()/StrToInt(Edit1.Text)> 0.9999 then divergence:='none';
-    JDivergenceLabel.Caption:='Divergence: '+divergence;
-    UpdateInfo();
-    Shape1.Left:=jx1;
-    Shape1.Top:=jy1;
-    Shape1.Width:=jx2-jx1;
-    Shape1.Height:=jy2-jy1;
+      divergence := IntToStr(iterCount);
+    JDivergenceLabel.Caption := 'Divergence: ' + divergence;
+  end;
+
+  UpdateInfo();
+  Shape1.Left := Min(jx1, jx2);
+  Shape1.Top := Min(jy1, jy2);
+  Shape1.Width := Abs(jx2 - jx1);
+  Shape1.Height := Abs(jy2 - jy1);
 end;
 
 procedure TForm1.JuliaImageMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
-
+var
+  zoomVal, newZoomVal: Double;
+  stepXDD, stepYDD: TDDouble;
 begin
   if saving then exit;
   case Button of
-  mbleft:
-  begin
-      if Shift=[ssShift] then
+    mbleft:
       begin
-       //Julia
-       //zoom computation will take into account the lowest between X and Y:
-         if ((jx2-jx1>10) and (jy2-jy1>10)) then
-         begin
+        if Shift = [ssShift] then
+        begin
+          if ((Abs(jx2 - jx1) > 10) and (Abs(jy2 - jy1) > 10)) then
+          begin
+            zoomVal := DDToDouble(zoom);
+            if zoomVal = 0.0 then zoomVal := 1.0;
 
-            //3rd iteration (first two iterations were wrong)
-            //1. We can find the complex coordinates for the top-left and bottom-right corners of the drawn rectangle:
-            re_left:=   MoveX+2*(jx1-ixmax/2)/(0.5*ixmax*zoom);
-            im_top:=    MoveY+2*(jy1-iymax/2)/(0.5*iymax*zoom);
-            re_right:=  MoveX+2*(jx2-ixmax/2)/(0.5*ixmax*zoom);
-            im_bottom:= MoveY+2*(jy2-iymax/2)/(0.5*iymax*zoom);
-             //2. Calculate the new center (newMoveX, newMoveY)
-             MoveX:=(re_left+re_right)/2;
-             MoveY:=(im_top+im_bottom)/2;
-             //3. Calculate the new zoom (newZoom)
-             //   The new zoom is determined by how much the new viewport's width and height have shrunk compared to
-             //   the old one. To maintain the aspect ratio of the display, you should use the larger of the two scaling factors.
-             zoom_x:=zoom*ixmax/(jx2-jx1);
-             zoom_y:=zoom*iymax/(jy2-jy1);
-             zoom:=min(zoom_x, zoom_y)*0.95; //0.95 just to make it a little bit smaller AND FIT THE VIEWPORT BETTER
-           UpdateInfo();
-           BitBtn2Click(Nil);
-         end;
-         Shape1.Hide;
+            stepXDD := DDDivDouble(DDFromDouble(4.0), zoomVal * ixmax);
+            stepYDD := DDDivDouble(DDFromDouble(4.0), zoomVal * iymax);
+
+            re_left   := DDAdd(MoveX, DDMulDouble(stepXDD, Min(jx1, jx2) - ixmax * 0.5));
+            im_top    := DDAdd(MoveY, DDMulDouble(stepYDD, Min(jy1, jy2) - iymax * 0.5));
+            re_right  := DDAdd(MoveX, DDMulDouble(stepXDD, Max(jx1, jx2) - ixmax * 0.5));
+            im_bottom := DDAdd(MoveY, DDMulDouble(stepYDD, Max(jy1, jy2) - iymax * 0.5));
+
+            MoveX := DDDivDouble(DDAdd(re_left, re_right), 2.0);
+            MoveY := DDDivDouble(DDAdd(im_top, im_bottom), 2.0);
+
+            zoom_x := DDFromDouble(zoomVal * ixmax / Abs(jx2 - jx1));
+            zoom_y := DDFromDouble(zoomVal * iymax / Abs(jy2 - jy1));
+            newZoomVal := Min(DDToDouble(zoom_x), DDToDouble(zoom_y)) * 0.95;
+            zoom := DDFromDouble(newZoomVal);
+
+            UpdateInfo();
+            BitBtn2Click(Nil);
+          end;
+          Shape1.Hide;
+        end;
       end;
-    end;
-   mbRight:
-   begin
-    //this only happens when middle button is clicked on MandelbrotImage but MouseUp event happens on JuliaImage
-     //actually it happens also on right click on JuliaImage but it has no effect, just a redraw
-    if Form1.MouseDownFromMandelbrot then //Julia Draw with Mandelbrot correspondent
-       BitBtn2Click(Nil)
-    else
-    begin   //switch back to Draw Mandelbrot
-       RadioGroup1.ItemIndex:=0;
-       //UpdateDefaultParameters;  only if we wish a full redraw of Mandelbrot when coming back from Julia
-       //BitBtn2Click(Nil);   actually if Mandelbrot is already drawn we could just flip the images :)
-       if JuliaSync then
-       begin
-         JuliaImage.Hide;
-         MandelbrotImage.Show;
-       end
-       else
-        BitBtn2Click(Nil);
-    end;
-   end;
+    mbRight:
+      begin
+        if Form1.MouseDownFromMandelbrot then
+        begin
+          // Ignore the MouseUp triggered by the right-click that started on MandelbrotImage
+          Form1.MouseDownFromMandelbrot := False;
+        end
+        else
+        begin
+          // Right-clicking directly on JuliaImage switches back to Mandelbrot
+          JuliaSync := False;
+          RadioGroup1.ItemIndex := 0;
+          UpdateInfo();
+          if MandelbrotDrawed then
+          begin
+            JuliaImage.Hide;
+            MandelbrotImage.Show;
+          end
+          else
+            BitBtn2Click(Nil);
+        end;
+      end;
   end;
 end;
 
 
-
 procedure TForm1.JuliaImageResize(Sender: TObject);
 begin
-  ixmax:=JuliaImage.Width;
-  iymax:=JuliaImage.Height;
+  ixmax := JuliaImage.Width;
+  iymax := JuliaImage.Height;
   JuliaImage.Picture.Bitmap.SetSize(ixmax, iymax);
 end;
 
 procedure TForm1.Label32Click(Sender: TObject);
 begin
-
 end;
 
 procedure TForm1.RadioGroup1SelectionChanged(Sender: TObject);
 begin
   case RadioGroup1.ItemIndex of
     1:
-    begin
-      MandelbrotImage.Hide;
-      JuliaImage.Show;
-    end;
+      begin
+        MandelbrotImage.Hide;
+        JuliaImage.Show;
+      end;
     0:
-    begin
-      MandelbrotImage.Show;
-      JuliaImage.Hide;
-    end;
+      begin
+        MandelbrotImage.Show;
+        JuliaImage.Hide;
+      end;
   end;
 end;
 
 procedure TForm1.RadioGroup2SelectionChanged(Sender: TObject);
 begin
-  case RadioGroup2.ItemIndex of
-    0: Form1.Pallette:=1;
-    1: Form1.Pallette:=25;
-    2: Form1.Pallette:=50;
-    3: Form1.Pallette:=100;
-  end;
+  Form1.Pallette := RadioGroup2.ItemIndex + 1;
 end;
 
 procedure TForm1.SaveDialog1TypeChange(Sender: TObject);
@@ -1086,368 +1542,388 @@ begin
 end;
 
 procedure TForm1.SpeedButton2Click(Sender: TObject);
-var i: integer;
 begin
-  VisibleControlPanel:=not VisibleControlPanel;
-  Panel4.Visible:=VisibleControlPanel;
+  VisibleControlPanel := not VisibleControlPanel;
+  Panel4.Visible := VisibleControlPanel;
 
   if Panel4.Visible then
   begin
-      Panel3.Width:=382;
-      SpeedButton2.Left:=345;
-      SpeedButton2.ImageIndex:=1;
-      SpeedButton2.Hint:='Hide Control Panel';
+    Panel3.Width := 382;
+    SpeedButton2.Left := 345;
+    SpeedButton2.ImageIndex := 1;
+    SpeedButton2.Hint := 'Hide Control Panel';
   end
   else
   begin
-        Panel3.Width:=50;
-        SpeedButton2.Left:=10;
-        SpeedButton2.ImageIndex:=0;
-        SpeedButton2.Hint:='Show Control Panel'
+    Panel3.Width := 50;
+    SpeedButton2.Left := 10;
+    SpeedButton2.ImageIndex := 0;
+    SpeedButton2.Hint := 'Show Control Panel';
   end;
-
 end;
-
 procedure TForm1.Timer1Timer(Sender: TObject);
+var
+  i, pos, doneRows, totalRows: integer;
+  pct: Double;
 begin
   case Timerset of
     J:
-    begin
-      StopTime:=now;
-      Label31.Font.Color:=clWhite - ColorToRGB(JuliaImage.canvas.Pixels[10,10]);
-      Label31.Caption:='Rendering Julia set: '+FloatToStrF(ProgressBar1.Position*100/ProgressBar1.Max,ffNumber,3,2)+'%; Time: '+ FormatDateTime('h"h "n"m "s"s"', Form1.StopTime-Form1.StartTime);
-      ProgressBar1.Hint:=Label31.Caption;
-    end;
+      begin
+        totalRows := ProgressBar1.Max;
+        if totalRows <= 0 then totalRows := 1;
+        doneRows := CompletedRows;
+        if doneRows > totalRows then doneRows := totalRows;
+        ProgressBar1.Position := doneRows;
+
+        for i := 0 to CPU - 1 do
+        begin
+          if Assigned(JThreads[i]) then
+          begin
+            pos := JThreads[i].ProgressPercent;
+            JuliaProgress[i].Position := pos;
+            JuliaProgress[i].Hint := 'Thread #' + IntToStr(i + 1) + ' chunk progress: ' + IntToStr(pos) + '%';
+          end;
+        end;
+
+        StopTime := now;
+        pct := (doneRows * 100.0) / totalRows;
+        Label31.Font.Color := clWhite - ColorToRGB(JuliaImage.canvas.Pixels[10, 10]);
+        Label31.Caption := 'Rendering Julia set: ' + FloatToStrF(pct, ffNumber, 3, 2) + '%; Time: ' + FormatDateTime('h"h "n"m "s"s"', Form1.StopTime - Form1.StartTime);
+        ProgressBar1.Hint := Label31.Caption;
+      end;
     M:
-    begin
-      StopTime:=now;
-      Label31.Font.Color:=clWhite - ColorToRGB(MandelbrotImage.canvas.Pixels[10,10]);
-      Label31.Caption:='Rendering Mandelbrot set: '+FloatToStrF(ProgressBar2.Position*100/ProgressBar2.Max,ffNumber,3,2)+'%; Time: '+ FormatDateTime('h"h "n"m "s"s"', Form1.StopTime-Form1.StartTime);
-      ProgressBar2.Hint:=Label31.Caption;
-    end;
+      begin
+        totalRows := ProgressBar2.Max;
+        if totalRows <= 0 then totalRows := 1;
+        doneRows := CompletedRows;
+        if doneRows > totalRows then doneRows := totalRows;
+        ProgressBar2.Position := doneRows;
+
+        for i := 0 to CPU - 1 do
+        begin
+          if Assigned(MThreads[i]) then
+          begin
+            pos := MThreads[i].ProgressPercent;
+            MandelProgress[i].Position := pos;
+            MandelProgress[i].Hint := 'Thread #' + IntToStr(i + 1) + ' chunk progress: ' + IntToStr(pos) + '%';
+          end;
+        end;
+
+        StopTime := now;
+        pct := (doneRows * 100.0) / totalRows;
+        Label31.Font.Color := clWhite - ColorToRGB(MandelbrotImage.canvas.Pixels[10, 10]);
+        Label31.Caption := 'Rendering Mandelbrot set: ' + FloatToStrF(pct, ffNumber, 3, 2) + '%; Time: ' + FormatDateTime('h"h "n"m "s"s"', Form1.StopTime - Form1.StartTime);
+        ProgressBar2.Hint := Label31.Caption;
+      end;
   end;
 end;
-
-
 
 procedure TForm1.UpDown1ChangingEx(Sender: TObject; var AllowChange: Boolean;
   NewValue: SmallInt; Direction: TUpDownDirection);
 const
-  clOrange: TColor = $00A5FF ;
+  clOrange: TColor = $00A5FF;
 var
-  i:integer;
+  i: integer;
 begin
-  i:=StrToInt(Label32.Caption);
+  i := StrToInt(Label32.Caption);
 
   case Direction of
-       updUp:
-             inc(i);
-       updDown:
-               dec(i);
+    updUp: inc(i);
+    updDown: dec(i);
   end;
-  if (i<1)  then i:=1;
-  if (i>35) then i:=35;
-  ASaveZoom:=i;
-  Label32.Caption:=i.ToString;
+  if (i < 1)  then i := 1;
+  if (i > 35) then i := 35;
+  ASaveZoom := i;
+  Label32.Caption := i.ToString;
   case i of
-  1..5:
-       begin
-         Label32.Font.Color:=clGreen;
-         Label35.Font.Color:=clGreen;
-       end;
-  6..10:
-       begin
-         Label32.Font.Color:=clOrange;
-         Label35.Font.Color:=clOrange;
-       end;
-  11..99:
-       begin
-         Label32.Font.Color:=clRed;
-         Label35.Font.Color:=clRed;
-       end;
+    1..5:
+      begin
+        Label32.Font.Color := clGreen;
+        Label35.Font.Color := clGreen;
+      end;
+    6..10:
+      begin
+        Label32.Font.Color := clOrange;
+        Label35.Font.Color := clOrange;
+      end;
+    11..99:
+      begin
+        Label32.Font.Color := clRed;
+        Label35.Font.Color := clRed;
+      end;
   end;
 end;
-
-
 
 procedure TForm1.BitBtn2Click(Sender: TObject);
 var
-  i:integer;
-  MP:TMInitParam;
-  JP:TJInitParam;
+  i: integer;
+  MP: TMInitParam;
+  JP: TJInitParam;
+  targetW, targetH: int64;
 begin
-  StartTime:=now;
+  CleanupThreads;
+
+  StartTime := now;
   DisableAllControls;
-  ThreadsDone:=False;
-  if (Sender<>Nil) then
+  ThreadsDone := False;
+  if (Sender <> Nil) then
   begin
     if not JuliaSync then
-       UpdateDefaultParameters()
+      UpdateDefaultParameters()
     else
     begin
-      zoom:=1;
-      moveX:=0;
-      moveY:=0;
+      zoom := DDFromDouble(1.0);
+      moveX := DDFromDouble(0.0);
+      moveY := DDFromDouble(0.0);
     end;
     UpdateInfo();
   end;
-  case RadioGroup1.ItemIndex of
-    1:
-    begin
-      Label31.Caption:='Rendering Julia set: 0%';
-      Form1.ProgressBar1.Position:=0;
-      for i:=0 to CPU-1 do
-      begin
-          Juliaprogress[i].Position:=0;
-      end;
-      TimerSet:=J;
-      //set initial parameters before creation and execution
-      JP.CPU:=Form1.CPU;
-      JP.SaveZoom:=Form1.ASaveZoom;
-      JP.jcx:=Form1.jcx;
-      JP.jcy:=Form1.jcy;
-      JP.zoom:=Form1.zoom;
-      JP.MoveX:=Form1.moveX;
-      JP.MoveY:=Form1.moveY;
-      JP.jmaxiterations:=StrToInt(Form1.Edit1.Text);
-      JP.Pallette:=Form1.Pallette;
-      if Form1.Saving then
-      begin
-       JP.Fixmax:=Form2.SaveImage.Width;
-       JP.Fiymax:=Form2.SaveImage.Height;
-      end
-      else
-      begin
-       JP.Fixmax:=Form1.ixmax;
-       JP.Fiymax:=Form1.iymax;
-      end;
 
-      for i:=Low(JThreads) to High(JThreads)  do
-      begin
-         JThreads[i]:=TMyJuliaThread.Create(False, i, JP);
-         JThreads[i].Start;
-      end;
-    end;
-    0:
-    begin
-      //if Sender=nil then JuliaSync :=true;
-      MandelbrotDrawed:=true;
-      Label31.Caption:='Rendering Mandelbrot set: 0%';
-      Form1.ProgressBar2.Position:=0;
-      for i:=0 to CPU-1 do
-      begin
-          Mandelprogress[i].Position:=0;
-      end;
-      TimerSet:=M;
-      //set initial parameters before creation and execution
-      MP.CPU           := Form1.CPU;
-      MP.Fcxmax        := Form1.cxmax;
-      MP.Fcxmin        := Form1.cxmin;
-      MP.Fcymax        := Form1.cymax;
-      MP.Fcymin        := Form1.cymin;
-      MP.MaxIterations := StrToInt(Form1.Edit1.Text);
-      MP.SaveZoom      := Form1.ASaveZoom;
-      MP.Pallette      := Form1.Pallette;
-      if Form1.Saving then
-      begin
-       MP.Fixmax:=Form2.SaveImage.Width;
-       MP.Fiymax:=Form2.SaveImage.Height;
-      end
-      else
-      begin
-       MP.Fixmax:=Form1.ixmax;
-       MP.Fiymax:=Form1.iymax;
-      end;
-      for i:=Low(MThreads) to High(MThreads)  do
-      begin
-         MThreads[i]:=TMyMandelbrotThread.Create(False, i, MP);
-         MThreads[i].Start;
-      end;
-    end;
+  if Form1.Saving then
+  begin
+    targetW := Form2.SaveImage.Width;
+    targetH := Form2.SaveImage.Height;
+  end
+  else
+  begin
+    targetW := Form1.ixmax;
+    targetH := Form1.iymax;
   end;
 
+  CompletedRows := 0;
+  ActiveRenderThreads := CPU;
+
+  RenderBitmap := TBitmap.Create;
+  RenderBitmap.PixelFormat := pf24bit;
+  RenderBitmap.SetSize(targetW, targetH);
+
+  // Pre-resolve every ScanLine pointer on the main thread before starting workers
+  SetLength(RowPointers, targetH);
+  for i := 0 to targetH - 1 do
+    RowPointers[i] := PBGR(RenderBitmap.ScanLine[i]);
+
+  case RadioGroup1.ItemIndex of
+    1:
+      begin
+        Label31.Caption := 'Rendering Julia set: 0%';
+        Form1.ProgressBar1.Max := targetH;
+        Form1.ProgressBar1.Position := 0;
+        for i := 0 to CPU - 1 do
+          JuliaProgress[i].Position := 0;
+
+        TimerSet := J;
+        JP.CPU := Form1.CPU;
+        JP.SaveZoom := Form1.ASaveZoom;
+        JP.jcx := Form1.jcx;
+        JP.jcy := Form1.jcy;
+        JP.zoom := Form1.zoom;
+        JP.MoveX := Form1.moveX;
+        JP.MoveY := Form1.moveY;
+        JP.jmaxiterations := StrToIntDef(Form1.Edit1.Text, 200);
+        JP.Pallette := Form1.Pallette;
+        JP.Fixmax := targetW;
+        JP.Fiymax := targetH;
+
+        for i := Low(JThreads) to High(JThreads) do
+          JThreads[i] := TMyJuliaThread.Create(False, i, JP);
+      end;
+    0:
+      begin
+        MandelbrotDrawed := True;
+        Label31.Caption := 'Rendering Mandelbrot set: 0%';
+        Form1.ProgressBar2.Max := targetH;
+        Form1.ProgressBar2.Position := 0;
+        for i := 0 to CPU - 1 do
+          MandelProgress[i].Position := 0;
+
+        TimerSet := M;
+        MP.CPU := Form1.CPU;
+        MP.Fcxmax := Form1.cxmax;
+        MP.Fcxmin := Form1.cxmin;
+        MP.Fcymax := Form1.cymax;
+        MP.Fcymin := Form1.cymin;
+        MP.MaxIterations := StrToIntDef(Form1.Edit1.Text, 200);
+        MP.SaveZoom := Form1.ASaveZoom;
+        MP.Pallette := Form1.Pallette;
+        MP.Fixmax := targetW;
+        MP.Fiymax := targetH;
+
+        for i := Low(MThreads) to High(MThreads) do
+          MThreads[i] := TMyMandelbrotThread.Create(False, i, MP);
+      end;
+  end;
 end;
-
-
 
 procedure TForm1.BitBtn3Click(Sender: TObject);
 var
   Jpg: TJPEGImage;
   oldixmax, oldiymax: integer;
+  targetWidth, targetHeight: integer;
 begin
   DisableAllControls;
-  Form1.BorderIcons:=[];
+  Form1.BorderIcons := [];
+  Saving := True;
   Jpg := TJPEGImage.Create;
-  Saving:=true;
-  if MandelbrotImage.Visible=True then
-  begin
-     SaveDialog1.FileName:='Mandelbrot Set with ' +
-     Edit1.Text +
-     ' iterations, at viewport [( ' +
-     FloatToStrF(cxminabs,ffnumber,2,2) +
-     ' , ' +
-     FloatToStrF(cyminabs,ffnumber,2,2) +
-     ' ) , ( ' +
-     FloatToStrF(cxmaxabs,ffnumber,2,2) +
-     ' , ' +
-     FloatToStrF(cymaxabs,ffnumber,2,2) +
-     ' )] ';
-     Label31.Caption:='Rendering Mandelbrot set: 0%';
-  end
-  else
-  begin
-     SaveDialog1.FileName:='Julia Set with ' +
-     Edit1.Text +
-     ' iterations, c =  [( ' +
-     FloatToStrF(jcx,ffnumber,2,2) +
-     ' , ' +
-     FloatToStrF(jcy,ffnumber,2,2) +
-     ' ) , Pan ( ' +
-     FloatToStrF(MoveX,ffnumber,2,2) +
-     ' , ' +
-     FloatToStrF(MoveY,ffnumber,2,2) +
-     ' )], Zoom = ' +
-     FloatToStrF(zoom,ffnumber,2,2);
-     Label31.Caption:='Rendering Julia set: 0%';
-  end;
-  if ASaveZoom<>1 then
-  begin
-     SaveDialog1.Title:='Save zoomed x'+ASaveZoom.ToString+' ('+(MandelbrotImage.Width*ASaveZoom).ToString()+'x'+(MandelbrotImage.Height*ASaveZoom).ToString()+') image';
-     SaveDialog1.FileName:=SaveDialog1.FileName + ' zoomed x' + ASaveZoom.ToString;
-  end
-  else
-      SaveDialog1.Title:='Save original ('+MandelbrotImage.Width.ToString()+'x'+MandelbrotImage.Height.ToString()+') image';
-  if SaveDialog1.Execute then
-  begin
-    case SaveDialog1.FilterIndex of
-      1:   //bitmap file
-      begin
-        if ASaveZoom<>1 then
-        begin
-             oldixmax:=ixmax;
-             oldiymax:=iymax;
-             Form2.Width:=MandelbrotImage.Width*ASaveZoom+Form2.BorderWidth*2;
-             Form2.height:=MandelbrotImage.Height*ASaveZoom+Form2.BorderWidth*2;
-             Form2.SaveImage.Width:=MandelbrotImage.Width*ASaveZoom;
-             Form2.SaveImage.height:=MandelbrotImage.Height*ASaveZoom;
-             Form2.SaveImage.Picture.Bitmap.SetSize(Form2.Width,Form2.Height);
-             Form2.SaveImage.Picture.Bitmap.SetSize(Form2.Width, Form2.Height);
-             Form2.button.Left:=Form2.Width+1;
-             Form2.button.Top:=Form2.Height+1;
-             ThreadsDone:=false;
-             BitBtn2click(nil);
-             repeat Application.ProcessMessages until ThreadsDone;
-             ixmax:=oldixmax;
-             iymax:=oldiymax;
-             Form2.SaveImage.Picture.Bitmap.SaveToFile(SaveDialog1.FileName);
-             Form2.Width:=800;
-             Form2.height:=600;
-             Form2.SaveImage.Width:=MandelbrotImage.Width*ASaveZoom;
-             Form2.SaveImage.height:=MandelbrotImage.Height*ASaveZoom;
-             Form2.SaveImage.Picture.Bitmap.SetSize(Form2.Width,Form2.Height);
-             Form2.SaveImage.Picture.Bitmap.SetSize(Form2.Width, Form2.Height);
-             Form2.button.Left:=Form2.Width+1;
-             Form2.button.Top:=Form2.Height+1;
-        end
-        else
-        begin
-          if MandelbrotImage.Visible then
-             MandelbrotImage.Picture.Bitmap.SaveToFile(SaveDialog1.FileName)
-          else
-             JuliaImage.Picture.Bitmap.SaveToFile(SaveDialog1.FileName);
-
-        end;
-      end;
-      2:   //jpg file
-      begin
-        if ASaveZoom<>1 then
-        begin
-          oldixmax:=ixmax;
-          oldiymax:=iymax;
-          Form2.Width:=MandelbrotImage.Width*ASaveZoom+Form2.BorderWidth*2;
-          Form2.height:=MandelbrotImage.Height*ASaveZoom+Form2.BorderWidth*2;
-          Form2.SaveImage.Width:=MandelbrotImage.Width*ASaveZoom;
-          Form2.SaveImage.height:=MandelbrotImage.Height*ASaveZoom;
-          Form2.SaveImage.Picture.Bitmap.SetSize(Form2.Width,Form2.Height);
-          Form2.SaveImage.Picture.Bitmap.SetSize(Form2.Width, Form2.Height);
-          Form2.button.Left:=Form2.Width+1;
-          Form2.button.Top:=Form2.Height+1;
-          ThreadsDone:=false;
-          BitBtn2click(nil);
-          repeat Application.ProcessMessages until ThreadsDone;
-          ixmax:=oldixmax;
-          iymax:=oldiymax;
-          Jpg := TJPEGImage.Create;
-          Jpg.Assign(Form2.SaveImage.Picture.Graphic);
-          Jpg.CompressionQuality := 100;
-          Jpg.SaveToFile(SaveDialog1.FileName);
-          Form2.Width:=800;
-          Form2.height:=600;
-          Form2.SaveImage.Width:=MandelbrotImage.Width*ASaveZoom;
-          Form2.SaveImage.height:=MandelbrotImage.Height*ASaveZoom;
-          Form2.SaveImage.Picture.Bitmap.SetSize(Form2.Width,Form2.Height);
-          Form2.SaveImage.Picture.Bitmap.SetSize(Form2.Width, Form2.Height);
-          Form2.button.Left:=Form2.Width+1;
-          Form2.button.Top:=Form2.Height+1;
-        end
-        else
-        begin
-           Jpg := TJPEGImage.Create;
-          if MandelbrotImage.Visible then
-             Jpg.Assign(MandelbrotImage.Picture.Graphic)
-          else
-             Jpg.Assign(JuliaImage.Picture.Graphic);
-          Jpg.CompressionQuality := 100;
-          Jpg.SaveToFile(SaveDialog1.FileName);
-        end;
-      end;
+  try
+    if MandelbrotImage.Visible then
+    begin
+      SaveDialog1.FileName := 'Mandelbrot Set with ' +
+        Edit1.Text +
+        ' iterations, at viewport [( ' +
+        FloatToStrF(DDToDouble(cxminabs), ffnumber, 2, 2) +
+        ' , ' +
+        FloatToStrF(DDToDouble(cyminabs), ffnumber, 2, 2) +
+        ' ) , ( ' +
+        FloatToStrF(DDToDouble(cxmaxabs), ffnumber, 2, 2) +
+        ' , ' +
+        FloatToStrF(DDToDouble(cymaxabs), ffnumber, 2, 2) +
+        ' )] ';
+      Label31.Caption := 'Rendering Mandelbrot set: 0%';
+    end
+    else
+    begin
+      SaveDialog1.FileName := 'Julia Set with ' +
+        Edit1.Text +
+        ' iterations, c =  [( ' +
+        FloatToStrF(DDToDouble(jcx), ffnumber, 2, 2) +
+        ' , ' +
+        FloatToStrF(DDToDouble(jcy), ffnumber, 2, 2) +
+        ' ) , Pan ( ' +
+        FloatToStrF(DDToDouble(MoveX), ffnumber, 2, 2) +
+        ' , ' +
+        FloatToStrF(DDToDouble(MoveY), ffnumber, 2, 2) +
+        ' )], Zoom = ' +
+        FloatToStrF(DDToDouble(zoom), ffnumber, 2, 2);
+      Label31.Caption := 'Rendering Julia set: 0%';
     end;
-    Messagebox(0,PChar('The file '+SaveDialog1.FileName+' was created.'), PChar('Image saved'), MB_ICONINFORMATION);
+
+    if ASaveZoom <> 1 then
+    begin
+      SaveDialog1.Title := 'Save zoomed x' + ASaveZoom.ToString + ' (' + (MandelbrotImage.Width * ASaveZoom).ToString() + 'x' + (MandelbrotImage.Height * ASaveZoom).ToString() + ') image';
+      SaveDialog1.FileName := SaveDialog1.FileName + ' zoomed x' + ASaveZoom.ToString;
+    end
+    else
+      SaveDialog1.Title := 'Save original (' + MandelbrotImage.Width.ToString() + 'x' + MandelbrotImage.Height.ToString() + ') image';
+
+    if SaveDialog1.Execute then
+    begin
+      if ASaveZoom <> 1 then
+      begin
+        oldixmax := ixmax;
+        oldiymax := iymax;
+        targetWidth := MandelbrotImage.Width * ASaveZoom;
+        targetHeight := MandelbrotImage.Height * ASaveZoom;
+
+        Form2.Width := targetWidth + Form2.BorderWidth * 2;
+        Form2.Height := targetHeight + Form2.BorderWidth * 2;
+        Form2.SaveImage.Width := targetWidth;
+        Form2.SaveImage.Height := targetHeight;
+        Form2.SaveImage.Picture.Bitmap.PixelFormat := pf24bit;
+        Form2.SaveImage.Picture.Bitmap.SetSize(targetWidth, targetHeight);
+        Form2.button.Left := Form2.Width + 1;
+        Form2.button.Top := Form2.Height + 1;
+
+        ThreadsDone := False;
+        BitBtn2Click(nil);
+        repeat
+          Application.ProcessMessages;
+        until ThreadsDone;
+
+        ixmax := oldixmax;
+        iymax := oldiymax;
+
+        case SaveDialog1.FilterIndex of
+          1: Form2.SaveImage.Picture.Bitmap.SaveToFile(SaveDialog1.FileName);
+          2:
+            begin
+              Jpg.Assign(Form2.SaveImage.Picture.Graphic);
+              Jpg.CompressionQuality := 100;
+              Jpg.SaveToFile(SaveDialog1.FileName);
+            end;
+        end;
+
+        Form2.Width := 800;
+        Form2.Height := 600;
+        Form2.SaveImage.Width := 800;
+        Form2.SaveImage.Height := 600;
+        Form2.SaveImage.Picture.Bitmap.SetSize(800, 600);
+        Form2.button.Left := Form2.Width + 1;
+        Form2.button.Top := Form2.Height + 1;
+      end
+      else
+      begin
+        case SaveDialog1.FilterIndex of
+          1:
+            begin
+              if MandelbrotImage.Visible then
+                MandelbrotImage.Picture.Bitmap.SaveToFile(SaveDialog1.FileName)
+              else
+                JuliaImage.Picture.Bitmap.SaveToFile(SaveDialog1.FileName);
+            end;
+          2:
+            begin
+              if MandelbrotImage.Visible then
+                Jpg.Assign(MandelbrotImage.Picture.Graphic)
+              else
+                Jpg.Assign(JuliaImage.Picture.Graphic);
+              Jpg.CompressionQuality := 100;
+              Jpg.SaveToFile(SaveDialog1.FileName);
+            end;
+        end;
+      end;
+
+      MessageBox(0, PChar('The file ' + SaveDialog1.FileName + ' was created.'), PChar('Image saved'), MB_ICONINFORMATION);
+    end;
+  finally
+    Jpg.Free;
+    Saving := False;
+    EnableAllControls;
   end;
-  Jpg.Free;
-  Saving:=false;
-  EnableAllControls;
 end;
 
 procedure TForm1.Edit1Change(Sender: TObject);
+var
+  val: integer;
 begin
-  If StrToInt(Edit1.Text) > 10000000 then Edit1.Text:='10000000';
-  case StrToInt(Edit1.Text) of
-  0..5000: Edit1.Font.Color:=clGreen;
-  5001..10000:Edit1.Font.Color:=clTeal;
-  10001..20000:Edit1.Font.Color:=clMaroon;
-  20001..100000000:Edit1.Font.Color:=clRed;
+  if Edit1.Text = '' then
+  begin
+    Edit1.Text := '1';
+    Edit1.SelectAll;
+    Exit;
   end;
-  if Edit1.Text='' then Edit1.Text:='1';
+
+  if not TryStrToInt(Edit1.Text, val) then
+  begin
+    Edit1.Text := '200';
+    Exit;
+  end;
+
+  if val < 1 then
+  begin
+    Edit1.Text := '1';
+    val := 1;
+  end
+  else if val > 10000000 then
+  begin
+    Edit1.Text := '10000000';
+    val := 10000000;
+  end;
+
+  case val of
+    0..5000: Edit1.Font.Color := clGreen;
+    5001..10000: Edit1.Font.Color := clTeal;
+    10001..20000: Edit1.Font.Color := clMaroon;
+    20001..100000000: Edit1.Font.Color := clRed;
+  end;
 end;
 
 procedure TForm1.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
-var
-  i:integer;
 begin
-     //send forceful termination flag
-     for i:=Low(JThreads) to High(JThreads)  do
-     begin
-       if Assigned(JThreads[i]) then
-          JThreads[i].InitTerminate;
-       if Assigned(MThreads[i]) then
-          MThreads[i].InitTerminate;
-       Application.ProcessMessages;
-       JThreads[i]:=nil;
-       MThreads[i]:=nil;
-     end;
-     // Check all threads are terminated, if they exist
-
-     for i:=Low(JThreads) to High(JThreads)  do
-     begin
-       if Assigned(JThreads[i]) then JThreads[i].WaitFor;
-       if Assigned(MThreads[i]) then MThreads[i].WaitFor;
-     end;
-
-     //Tell the form it may close now
-     CanClose:=true;
- end;
-
+  Timer1.Enabled := False;
+  CleanupThreads;
+  CanClose := True;
+end;
 
 end.
+
 
