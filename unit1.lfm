@@ -2371,7 +2371,7 @@ object Form1: TForm1
   object SaveDialog1: TSaveDialog
     DefaultExt = '.bmp'
     FileName = 'D:\Work\lazarus\Mandelbrot-Julia\Mandelbrot.bmp'
-    Filter = 'Bitmap files (*.bmp)|*.bmp|JPEG files (*.jpg)|*.jpg'
+    Filter = 'Bitmap files (*.bmp)|*.bmp|JPEG files (*.jpg)|*.jpg|PNG lossless image (*.png)|*.png'
     InitialDir = 'D:\Work\lazarus\Mandelbrot-Julia\'
     OnTypeChange = SaveDialog1TypeChange
     Options = [ofOverwritePrompt, ofEnableSizing, ofViewDetail]

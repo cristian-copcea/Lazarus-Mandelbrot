@@ -90,8 +90,8 @@
         <ResourceBaseClass Value="Form"/>
         <UnitName Value="Unit1"/>
         <IsVisibleTab Value="True"/>
-        <TopLine Value="1819"/>
-        <CursorPos X="18" Y="1835"/>
+        <TopLine Value="3121"/>
+        <CursorPos X="26" Y="3135"/>
         <ExtraEditorCount Value="1"/>
         <ExtraEditor1>
           <EditorIndex Value="-1"/>
@@ -169,14 +169,6 @@
       <Backend Value="{2DEF1EA0-3C6F-4D8B-976C-3CA1417A66CF}"/>
     </Debugger>
     <JumpHistory HistoryIndex="29">
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="1008" Column="11" TopLine="999"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="1667" Column="24" TopLine="1641"/>
-      </Position>
       <Position>
         <Filename Value="unit1.pas"/>
         <Caret Line="1739" Column="31" TopLine="1725"/>
@@ -288,6 +280,14 @@
       <Position>
         <Filename Value="unit1.pas"/>
         <Caret Line="1739" Column="33" TopLine="1724"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="1835" Column="18" TopLine="1819"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="2684" Column="44" TopLine="2680"/>
       </Position>
     </JumpHistory>
     <RunParams>

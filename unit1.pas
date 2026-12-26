@@ -2679,14 +2679,16 @@ end;
 
 
 procedure TForm1.SaveDialog1TypeChange(Sender: TObject);
-var
-  sa: TStringArray;
-  index: Integer;
 begin
-  sa := SaveDialog1.Filter.Split('|');
-  index := (SaveDialog1.FilterIndex - 1) * 2;
-  SaveDialog1.DefaultExt := sa[index];
+  case SaveDialog1.FilterIndex of
+    1: SaveDialog1.DefaultExt := 'bmp';
+    2: SaveDialog1.DefaultExt := 'jpg';
+    3: SaveDialog1.DefaultExt := 'png';
+  else
+    SaveDialog1.DefaultExt := 'png';
+  end;
 end;
+
 
 procedure TForm1.SpeedButton2Click(Sender: TObject);
 begin
@@ -2984,15 +2986,48 @@ end;
 
 
 procedure TForm1.BitBtn3Click(Sender: TObject);
+const
+  MAX_SAFE_DIM    = 32000;      // Windows GDI safe max dimension
+  MAX_SAFE_PIXELS = 250000000;  // 250 MP (~750 MB bitmap + ~1 GB PNG encoder)
 var
   Jpg: TJPEGImage;
+  Png: TPortableNetworkGraphic;
   oldixmax, oldiymax: integer;
-  targetWidth, targetHeight: integer;
+  targetWidth, targetHeight: int64;
+  ext: string;
+  srcBitmap: TBitmap;
 begin
+  if not ThreadsDone then Exit;
+
+  if MandelbrotImage.Visible then
+  begin
+    targetWidth  := Int64(MandelbrotImage.Width) * ASaveZoom;
+    targetHeight := Int64(MandelbrotImage.Height) * ASaveZoom;
+  end
+  else
+  begin
+    targetWidth  := Int64(JuliaImage.Width) * ASaveZoom;
+    targetHeight := Int64(JuliaImage.Height) * ASaveZoom;
+  end;
+
+  // Guard against Windows GDI CreateDIBSection / out-of-memory failures
+  if (targetWidth > MAX_SAFE_DIM) or (targetHeight > MAX_SAFE_DIM) or
+     (targetWidth * targetHeight > MAX_SAFE_PIXELS) then
+  begin
+    MessageBox(0,
+      PChar('Requested resolution (' + IntToStr(targetWidth) + ' x ' + IntToStr(targetHeight) +
+            ' = ' + FloatToStrF((targetWidth * targetHeight) / 1e6, ffFixed, 4, 1) +
+            ' MP) exceeds the safe Windows GDI / RAM limit (250 MP / 32,000 px).' + LineEnding +
+            'Please lower the Save Zoom multiplier and try again.'),
+      PChar('Image Too Large'), MB_ICONWARNING);
+    Exit;
+  end;
+
   DisableAllControls;
   Form1.BorderIcons := [];
   Saving := True;
   Jpg := TJPEGImage.Create;
+  Png := TPortableNetworkGraphic.Create;
   try
     if MandelbrotImage.Visible then
     begin
@@ -3028,20 +3063,20 @@ begin
 
     if ASaveZoom <> 1 then
     begin
-      SaveDialog1.Title := 'Save zoomed x' + ASaveZoom.ToString + ' (' + (MandelbrotImage.Width * ASaveZoom).ToString() + 'x' + (MandelbrotImage.Height * ASaveZoom).ToString() + ') image';
+      SaveDialog1.Title := 'Save zoomed x' + ASaveZoom.ToString + ' (' + IntToStr(targetWidth) + 'x' + IntToStr(targetHeight) + ') image';
       SaveDialog1.FileName := SaveDialog1.FileName + ' zoomed x' + ASaveZoom.ToString;
     end
     else
-      SaveDialog1.Title := 'Save original (' + MandelbrotImage.Width.ToString() + 'x' + MandelbrotImage.Height.ToString() + ') image';
+      SaveDialog1.Title := 'Save original (' + IntToStr(targetWidth) + 'x' + IntToStr(targetHeight) + ') image';
 
     if SaveDialog1.Execute then
     begin
+      ext := LowerCase(ExtractFileExt(SaveDialog1.FileName));
+
       if ASaveZoom <> 1 then
       begin
         oldixmax := ixmax;
         oldiymax := iymax;
-        targetWidth := MandelbrotImage.Width * ASaveZoom;
-        targetHeight := MandelbrotImage.Height * ASaveZoom;
 
         Form2.Width := targetWidth + Form2.BorderWidth * 2;
         Form2.Height := targetHeight + Form2.BorderWidth * 2;
@@ -3060,17 +3095,34 @@ begin
 
         ixmax := oldixmax;
         iymax := oldiymax;
+        srcBitmap := Form2.SaveImage.Picture.Bitmap;
+      end
+      else
+      begin
+        if MandelbrotImage.Visible then
+          srcBitmap := MandelbrotImage.Picture.Bitmap
+        else
+          srcBitmap := JuliaImage.Picture.Bitmap;
+      end;
 
-        case SaveDialog1.FilterIndex of
-          1: Form2.SaveImage.Picture.Bitmap.SaveToFile(SaveDialog1.FileName);
-          2:
-            begin
-              Jpg.Assign(Form2.SaveImage.Picture.Graphic);
-              Jpg.CompressionQuality := 100;
-              Jpg.SaveToFile(SaveDialog1.FileName);
-            end;
-        end;
+      if (SaveDialog1.FilterIndex = 3) or (ext = '.png') then
+      begin
+        Png.Assign(srcBitmap);
+        Png.SaveToFile(SaveDialog1.FileName);
+      end
+      else if (SaveDialog1.FilterIndex = 2) or (ext = '.jpg') or (ext = '.jpeg') then
+      begin
+        Jpg.Assign(srcBitmap);
+        Jpg.CompressionQuality := 100;
+        Jpg.SaveToFile(SaveDialog1.FileName);
+      end
+      else
+      begin
+        srcBitmap.SaveToFile(SaveDialog1.FileName);
+      end;
 
+      if ASaveZoom <> 1 then
+      begin
         Form2.Width := 800;
         Form2.Height := 600;
         Form2.SaveImage.Width := 800;
@@ -3078,36 +3130,18 @@ begin
         Form2.SaveImage.Picture.Bitmap.SetSize(800, 600);
         Form2.button.Left := Form2.Width + 1;
         Form2.button.Top := Form2.Height + 1;
-      end
-      else
-      begin
-        case SaveDialog1.FilterIndex of
-          1:
-            begin
-              if MandelbrotImage.Visible then
-                MandelbrotImage.Picture.Bitmap.SaveToFile(SaveDialog1.FileName)
-              else
-                JuliaImage.Picture.Bitmap.SaveToFile(SaveDialog1.FileName);
-            end;
-          2:
-            begin
-              if MandelbrotImage.Visible then
-                Jpg.Assign(MandelbrotImage.Picture.Graphic)
-              else
-                Jpg.Assign(JuliaImage.Picture.Graphic);
-              Jpg.CompressionQuality := 100;
-Jpg.SaveToFile(SaveDialog1.FileName);
+      end;
+
+      MessageBox(0, PChar('The file ' + SaveDialog1.FileName + ' was created.'), PChar('Image saved'), MB_ICONINFORMATION);
+    end;
+  finally
+    Png.Free;
+    Jpg.Free;
+    Saving := False;
+    EnableAllControls;
+  end;
 end;
-end;
-end;
-MessageBox(0, PChar('The file ' + SaveDialog1.FileName + ' was created.'), PChar('Image saved'), MB_ICONINFORMATION);
-end;
-finally
-Jpg.Free;
-Saving := False;
-EnableAllControls;
-end;
-end;
+
 procedure TForm1.Edit1Change(Sender: TObject);
 var
 val: integer;
