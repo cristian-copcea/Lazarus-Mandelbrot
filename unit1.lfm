@@ -1,7 +1,7 @@
 object Form1: TForm1
-  Left = 642
+  Left = 341
   Height = 819
-  Top = 210
+  Top = -1556
   Width = 1268
   Caption = 'Fractals'
   ClientHeight = 819
@@ -2018,23 +2018,24 @@ object Form1: TForm1
             '4'
           )
           TabOrder = 5
+          OnClick = RadioGroup2SelectionChanged
           OnSelectionChanged = RadioGroup2SelectionChanged
         end
         object BitBtn2: TBitBtn
           Left = 260
           Height = 60
-          Top = 22
+          Top = 12
           Width = 60
           Caption = 'Plot!'
           TabOrder = 0
           OnClick = BitBtn2Click
         end
         object RadioGroup1: TRadioGroup
-          Left = 23
+          Left = 13
           Height = 88
           Hint = 'Mandelbrot/Julia sets selection'
           Top = 12
-          Width = 240
+          Width = 156
           Anchors = []
           AutoFill = False
           BorderSpacing.CellAlignHorizontal = ccaCenter
@@ -2046,7 +2047,7 @@ object Form1: TForm1
           ChildSizing.Layout = cclLeftToRightThenTopToBottom
           ChildSizing.ControlsPerLine = 1
           ClientHeight = 63
-          ClientWidth = 236
+          ClientWidth = 152
           ItemIndex = 0
           Items.Strings = (
             'Mandelbrot set'
@@ -2061,7 +2062,7 @@ object Form1: TForm1
           Left = 320
           Height = 60
           Hint = 'Save original or resolution multiplied image'
-          Top = 22
+          Top = 12
           Width = 60
           Caption = 'Save'
           ParentShowHint = False
@@ -2073,7 +2074,7 @@ object Form1: TForm1
           Left = 380
           Height = 35
           Hint = 'Resolution Multiplier Change'
-          Top = 48
+          Top = 37
           Width = 34
           Min = 0
           ParentShowHint = False
@@ -2085,7 +2086,7 @@ object Form1: TForm1
         object Label35: TLabel
           Left = 419
           Height = 20
-          Top = 58
+          Top = 52
           Width = 8
           Caption = 'x'
           Font.Color = clGreen
@@ -2118,7 +2119,7 @@ object Form1: TForm1
           Left = 430
           Height = 20
           Hint = 'Resolution multiplier'
-          Top = 58
+          Top = 52
           Width = 9
           Caption = '1'
           Font.Color = clGreen
@@ -2150,6 +2151,14 @@ object Form1: TForm1
           ParentShowHint = False
           ShowHint = True
           TabOrder = 6
+        end
+        object DEMCheckBox: TCheckBox
+          Left = 176
+          Height = 24
+          Top = 71
+          Width = 177
+          Caption = 'Highlight thin filaments'
+          TabOrder = 7
         end
       end
       object Panel7: TPanel

@@ -1,20 +1,20 @@
 object Form2: TForm2
-  Left = -448
-  Height = 621
-  Top = -1765
+  Left = -246
+  Height = 622
+  Top = -1607
   Width = 760
   HorzScrollBar.Page = 760
   VertScrollBar.Page = 521
   AutoScroll = True
   Caption = 'Form2'
-  ClientHeight = 600
+  ClientHeight = 601
   ClientWidth = 760
   DesignTimePPI = 120
-  LCLVersion = '4.2.0.0'
+  LCLVersion = '4.4.0.0'
   OnCreate = FormCreate
   object SaveImage: TImage
     Left = 0
-    Height = 600
+    Height = 601
     Top = 0
     Width = 800
     Align = alLeft

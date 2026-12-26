@@ -47,6 +47,7 @@ type
     PhaseOffset:   integer;
     MaxIterations: integer;
     SSAA:          Boolean;
+    DEM:           Boolean;
   end;
 
   TJInitParam = record
@@ -63,6 +64,7 @@ type
     Pallette:       integer;
     PhaseOffset:    integer;
     SSAA:           Boolean;
+    DEM:            Boolean;
   end;
 
   { TMyMandelbrotThread }
@@ -92,6 +94,7 @@ type
     property SaveZoom:        integer  read fMInitParam.SaveZoom      write fMInitParam.SaveZoom;
     property Pallette:        integer  read fMInitParam.Pallette      write fMInitParam.Pallette;
     property SSAA:            Boolean  read fMInitParam.SSAA          write fMInitParam.SSAA;
+    property DEM:             Boolean  read fMInitParam.DEM           write fMInitParam.DEM;
     property ThreadNumber:    integer  read fThreadNumber             write fThreadNumber;
     property ForceTerminate:  boolean  read fForceTerminate           write fForceTerminate;
     property ProgressPercent: integer  read fProgressPercent;
@@ -127,6 +130,7 @@ type
     property jmaxiterations:  integer  read fJInitParam.jmaxiterations write fJInitParam.jmaxiterations;
     property Pallette:        integer  read fJInitParam.Pallette       write fJInitParam.Pallette;
     property SSAA:            Boolean  read fJInitParam.SSAA           write fJInitParam.SSAA;
+    property DEM:             Boolean  read fJInitParam.DEM            write fJInitParam.DEM;
     property ThreadNumber:    integer  read fThreadNumber              write fThreadNumber;
     property ForceTerminate:  boolean  read fForceTerminate            write fForceTerminate;
     property ProgressPercent: integer  read fProgressPercent;
@@ -137,6 +141,7 @@ type
   TForm1 = class(TForm)
     BitBtn2: TBitBtn;
     BitBtn3: TBitBtn;
+    DEMCheckBox: TCheckBox;
     MSSAACheckBox: TCheckBox;
     ColorDialog1: TColorDialog;
     Edit1: TEdit;
@@ -264,6 +269,7 @@ type
     IterBufWidth, IterBufHeight: Integer;
     IterBufMaxIter: Integer;
     IterBufIsMandelbrot: Boolean;
+    DEMFactorBuffer: array of Single; // 0.0..1.0 filament shade factor per pixel
 
 
     CompletedRows: integer;
@@ -580,7 +586,7 @@ end;
 function BuildPaletteLUT(MaxIter, PaletteIndex: Integer; PhaseOffset: Integer = 0): TBGRPalette;
 var
   k, shiftedK: Integer;
-  t, angle: Double;
+  t, angle, interiorAngle: Double;
   r, g, b: Byte;
 begin
   if MaxIter < 1 then MaxIter := 1;
@@ -590,44 +596,50 @@ begin
   begin
     shiftedK := k + PhaseOffset;
     t := (shiftedK mod 256) / 255.0;
-    angle := 2.0 * Pi * (shiftedK / 64.0);
+    angle := 2.0 * Pi * (shiftedK / 64.0); // Keeps the 4 repeats across 0..255
 
     case PaletteIndex of
-      1: // Palette 1: Classic Blue / Cyan / Gold
+      1: // Palette 1: Classic Ultra-Fractal Blue / Cyan / Gold
         begin
           r := Round(127.5 * (1.0 + Cos(angle + 3.0)));
           g := Round(127.5 * (1.0 + Cos(angle + 1.5)));
           b := Round(127.5 * (1.0 + Cos(angle + 0.0)));
         end;
-      2: // Palette 2: Inferno / Fire
+      2: // Palette 2: Inferno / Volcanic Fire
         begin
           t := (shiftedK mod 128) / 127.0;
           if t < 0.33 then
           begin
             r := Round(255 * (t / 0.33));
             g := 0;
-            b := Round(60 * (t / 0.33));
+            b := Round(40 * (t / 0.33));
           end
           else if t < 0.66 then
           begin
             r := 255;
-            g := Round(210 * ((t - 0.33) / 0.33));
+            g := Round(200 * ((t - 0.33) / 0.33));
             b := 0;
           end
           else
           begin
             r := 255;
-            g := 210 + Round(45 * ((t - 0.66) / 0.34));
+            g := 200 + Round(55 * ((t - 0.66) / 0.34));
             b := Round(255 * ((t - 0.66) / 0.34));
           end;
         end;
-      3: // Palette 3: Emerald & Gold
+      3: // Palette 3: Electric Violet / Magenta / Cyan
         begin
-          r := Round(127.5 * (1.0 + Sin(angle + 4.2)));
-          g := Round(127.5 * (1.0 + Sin(angle + 0.5)));
-          b := Round(127.5 * (1.0 + Sin(angle + 2.4)));
+          r := Round(127.5 * (1.0 + Sin(angle + 0.0)));
+          g := Round(127.5 * (1.0 + Sin(angle + 4.2)));
+          b := Round(127.5 * (1.0 + Sin(angle + 2.1)));
         end;
-      else // Palette 4: Smooth Grayscale
+      4: // Palette 4: Emerald Forest & Gold
+        begin
+          r := Round(127.5 * (1.0 + Sin(angle + 4.5)));
+          g := Round(127.5 * (1.0 + Sin(angle + 0.4)));
+          b := Round(127.5 * (1.0 + Sin(angle + 2.8)));
+        end;
+      else // Palette 5+: Smooth Grayscale
         begin
           r := Round(255.0 * t);
           g := r;
@@ -640,10 +652,50 @@ begin
     Result[k].B := b;
   end;
 
-  // Interior of the set (did not diverge) = Pure Black
-  Result[MaxIter].R := 0;
-  Result[MaxIter].G := 0;
-  Result[MaxIter].B := 0;
+  // Interior / cardioid color: Pure Black at PhaseOffset = 0, cycles smoothly as slider moves
+  if PhaseOffset = 0 then
+  begin
+    Result[MaxIter].R := 0;
+    Result[MaxIter].G := 0;
+    Result[MaxIter].B := 0;
+  end
+  else
+  begin
+    interiorAngle := 2.0 * Pi * (PhaseOffset / 256.0);
+    case PaletteIndex of
+      1:
+        begin
+          Result[MaxIter].R := Round(90.0 * (1.0 - Cos(interiorAngle)));
+          Result[MaxIter].G := Round(90.0 * (1.0 - Cos(interiorAngle + 2.1)));
+          Result[MaxIter].B := Round(110.0 * (1.0 - Cos(interiorAngle + 4.2)));
+        end;
+      2:
+        begin
+          Result[MaxIter].R := Round(127.5 * (1.0 - Cos(interiorAngle)));
+          Result[MaxIter].G := Round(60.0 * (1.0 - Cos(interiorAngle)));
+          Result[MaxIter].B := Round(30.0 * (1.0 - Cos(interiorAngle + 1.5)));
+        end;
+      3:
+        begin
+          Result[MaxIter].R := Round(100.0 * (1.0 - Cos(interiorAngle + 1.0)));
+          Result[MaxIter].G := Round(80.0 * (1.0 - Cos(interiorAngle + 3.1)));
+          Result[MaxIter].B := Round(120.0 * (1.0 - Cos(interiorAngle + 5.2)));
+        end;
+      4:
+        begin
+          Result[MaxIter].R := Round(80.0 * (1.0 - Cos(interiorAngle + 2.0)));
+          Result[MaxIter].G := Round(110.0 * (1.0 - Cos(interiorAngle)));
+          Result[MaxIter].B := Round(70.0 * (1.0 - Cos(interiorAngle + 4.0)));
+        end;
+      else
+        begin
+          r := Round(127.5 * (1.0 - Cos(interiorAngle)));
+          Result[MaxIter].R := r;
+          Result[MaxIter].G := r;
+          Result[MaxIter].B := r;
+        end;
+    end;
+  end;
 end;
 
 
@@ -1099,6 +1151,233 @@ begin
   Result := MaxIter;
 end;
 
+function ComputeDEMShade(magZ2, magDZ2, pixelSize: Double): Single; inline;
+var
+  magZ, magDZ, distPixels: Double;
+begin
+  if (magDZ2 <= 0.0) or (pixelSize <= 0.0) then
+    Exit(1.0);
+  magZ := Sqrt(magZ2);
+  magDZ := Sqrt(magDZ2);
+  distPixels := (2.0 * magZ * Ln(magZ)) / (magDZ * pixelSize);
+  if distPixels >= 1.5 then
+    Result := 1.0
+  else if distPixels <= 0.0 then
+    Result := 0.0
+  else
+    Result := Single(distPixels / 1.5);
+end;
+
+function EvalMandelbrotPerturbDEM(
+  const PData: TPerturbData;
+  dcRe, dcIm, pixelSize: Double;
+  MaxIter: Integer;
+  out outShade: Single): Integer; inline;
+const
+  GLITCH_TOL = 1e-12;
+  BAILOUT2   = 256.0;
+var
+  dc, d2, d3, dz, zRef: TComplexD;
+  dzRe, dzIm, nextDzRe, nextDzIm: Double;
+  derRe, derIm, nextDerRe, nextDerIm: Double;
+  fullRe, fullIm, fullMag2, refMag2: Double;
+  iter, maxRef: Integer;
+begin
+  outShade := 1.0;
+  dc.re := dcRe;
+  dc.im := dcIm;
+
+  if PData.SkipIter > 0 then
+  begin
+    d2 := CMul(dc, dc);
+    d3 := CMul(d2, dc);
+    dz.re := (PData.SkipA.re * dc.re - PData.SkipA.im * dc.im) +
+             (PData.SkipB.re * d2.re - PData.SkipB.im * d2.im) +
+             (PData.SkipC.re * d3.re - PData.SkipC.im * d3.im);
+    dz.im := (PData.SkipA.re * dc.im + PData.SkipA.im * dc.re) +
+             (PData.SkipB.re * d2.im + PData.SkipB.im * d2.re) +
+             (PData.SkipC.re * d3.im + PData.SkipC.im * d3.re);
+    dzRe := dz.re;
+    dzIm := dz.im;
+    // Derivative d(dz_n)/dc at SkipIter: A + 2*B*dc + 3*C*dc^2
+    derRe := PData.SkipA.re + 2.0 * (PData.SkipB.re * dc.re - PData.SkipB.im * dc.im) +
+             3.0 * (PData.SkipC.re * d2.re - PData.SkipC.im * d2.im);
+    derIm := PData.SkipA.im + 2.0 * (PData.SkipB.re * dc.im + PData.SkipB.im * dc.re) +
+             3.0 * (PData.SkipC.re * d2.im + PData.SkipC.im * d2.re);
+    iter := PData.SkipIter;
+  end
+  else
+  begin
+    dzRe := 0.0; dzIm := 0.0;
+    derRe := 0.0; derIm := 0.0;
+    iter := 0;
+  end;
+
+  maxRef := PData.MaxRefIter;
+
+  while iter < MaxIter do
+  begin
+    if iter > maxRef then
+      Exit(-1);
+
+    zRef := PData.RefOrbit[iter];
+    fullRe := zRef.re + dzRe;
+    fullIm := zRef.im + dzIm;
+    fullMag2 := fullRe * fullRe + fullIm * fullIm;
+
+    if fullMag2 >= BAILOUT2 then
+    begin
+      outShade := ComputeDEMShade(fullMag2, derRe * derRe + derIm * derIm, pixelSize);
+      Exit(iter);
+    end;
+
+    refMag2 := PData.RefMag2[iter];
+    if (refMag2 > 1e-12) and (fullMag2 < refMag2 * GLITCH_TOL) then
+      Exit(-1);
+
+    // z'_{n+1} = 2 * Z_full * z'_n + 1
+    nextDerRe := 2.0 * (fullRe * derRe - fullIm * derIm) + 1.0;
+    nextDerIm := 2.0 * (fullRe * derIm + fullIm * derRe);
+    derRe := nextDerRe;
+    derIm := nextDerIm;
+
+    nextDzRe := 2.0 * (zRef.re * dzRe - zRef.im * dzIm) + (dzRe * dzRe - dzIm * dzIm) + dcRe;
+    nextDzIm := 2.0 * (zRef.re * dzIm + zRef.im * dzRe) + (2.0 * dzRe * dzIm) + dcIm;
+    dzRe := nextDzRe;
+    dzIm := nextDzIm;
+
+    Inc(iter);
+  end;
+
+  Result := MaxIter;
+end;
+
+function EvalJuliaPerturbDEM(
+  const PData: TPerturbData;
+  dz0Re, dz0Im, pixelSize: Double;
+  const jcxVal, jcyVal: Double;
+  MaxIter: Integer;
+  out outShade: Single): Integer; inline;
+const
+  GLITCH_TOL = 1e-12;
+  BAILOUT2   = 256.0;
+var
+  d0, d2, d3, dz, zRef: TComplexD;
+  dzRe, dzIm, nextDzRe, nextDzIm: Double;
+  derRe, derIm, nextDerRe, nextDerIm: Double;
+  fullRe, fullIm, fullMag2, refMag2, tmp: Double;
+  iter, maxRef: Integer;
+begin
+  outShade := 1.0;
+  d0.re := dz0Re;
+  d0.im := dz0Im;
+
+  if PData.SkipIter > 0 then
+  begin
+    d2 := CMul(d0, d0);
+    d3 := CMul(d2, d0);
+    dz.re := (PData.SkipA.re * d0.re - PData.SkipA.im * d0.im) +
+             (PData.SkipB.re * d2.re - PData.SkipB.im * d2.im) +
+             (PData.SkipC.re * d3.re - PData.SkipC.im * d3.im);
+    dz.im := (PData.SkipA.re * d0.im + PData.SkipA.im * d0.re) +
+             (PData.SkipB.re * d2.im + PData.SkipB.im * d2.re) +
+             (PData.SkipC.re * d3.im + PData.SkipC.im * d3.re);
+    dzRe := dz.re;
+    dzIm := dz.im;
+    derRe := PData.SkipA.re + 2.0 * (PData.SkipB.re * d0.re - PData.SkipB.im * d0.im) +
+             3.0 * (PData.SkipC.re * d2.re - PData.SkipC.im * d2.im);
+    derIm := PData.SkipA.im + 2.0 * (PData.SkipB.re * d0.im + PData.SkipB.im * d0.re) +
+             3.0 * (PData.SkipC.re * d2.im + PData.SkipC.im * d2.re);
+    iter := PData.SkipIter;
+  end
+  else
+  begin
+    dzRe := dz0Re; dzIm := dz0Im;
+    derRe := 1.0; derIm := 0.0;
+    iter := 0;
+  end;
+
+  maxRef := PData.MaxRefIter;
+
+  while iter < MaxIter do
+  begin
+    if iter > maxRef then
+    begin
+      while (iter < MaxIter) and (dzRe * dzRe + dzIm * dzIm < BAILOUT2) do
+      begin
+        nextDerRe := 2.0 * (dzRe * derRe - dzIm * derIm);
+        derIm     := 2.0 * (dzRe * derIm + dzIm * derRe);
+        derRe     := nextDerRe;
+
+        tmp  := dzRe * dzRe - dzIm * dzIm + jcxVal;
+        dzIm := 2.0 * dzRe * dzIm + jcyVal;
+        dzRe := tmp;
+        Inc(iter);
+      end;
+      if iter < MaxIter then
+        outShade := ComputeDEMShade(dzRe * dzRe + dzIm * dzIm, derRe * derRe + derIm * derIm, pixelSize);
+      Exit(iter);
+    end;
+
+    zRef := PData.RefOrbit[iter];
+    fullRe := zRef.re + dzRe;
+    fullIm := zRef.im + dzIm;
+    fullMag2 := fullRe * fullRe + fullIm * fullIm;
+
+    if fullMag2 >= BAILOUT2 then
+    begin
+      outShade := ComputeDEMShade(fullMag2, derRe * derRe + derIm * derIm, pixelSize);
+      Exit(iter);
+    end;
+
+    refMag2 := PData.RefMag2[iter];
+    if (refMag2 > 1e-12) and (fullMag2 < refMag2 * GLITCH_TOL) then
+    begin
+      while (iter < MaxIter) and (fullRe * fullRe + fullIm * fullIm < BAILOUT2) do
+      begin
+        nextDerRe := 2.0 * (fullRe * derRe - fullIm * derIm);
+        derIm     := 2.0 * (fullRe * derIm + fullIm * derRe);
+        derRe     := nextDerRe;
+
+        tmp    := fullRe * fullRe - fullIm * fullIm + jcxVal;
+        fullIm := 2.0 * fullRe * fullIm + jcyVal;
+        fullRe := tmp;
+        Inc(iter);
+      end;
+      if iter < MaxIter then
+        outShade := ComputeDEMShade(fullRe * fullRe + fullIm * fullIm, derRe * derRe + derIm * derIm, pixelSize);
+      Exit(iter);
+    end;
+
+    nextDerRe := 2.0 * (fullRe * derRe - fullIm * derIm);
+    nextDerIm := 2.0 * (fullRe * derIm + fullIm * derRe);
+    derRe := nextDerRe;
+    derIm := nextDerIm;
+
+    nextDzRe := 2.0 * (zRef.re * dzRe - zRef.im * dzIm) + (dzRe * dzRe - dzIm * dzIm);
+    nextDzIm := 2.0 * (zRef.re * dzIm + zRef.im * dzRe) + (2.0 * dzRe * dzIm);
+    dzRe := nextDzRe;
+    dzIm := nextDzIm;
+
+    Inc(iter);
+
+    if iter > maxRef then
+    begin
+      nextDerRe := 2.0 * (fullRe * derRe - fullIm * derIm);
+      derIm     := 2.0 * (fullRe * derIm + fullIm * derRe);
+      derRe     := nextDerRe;
+
+      dzRe := fullRe;
+      dzIm := fullIm;
+      tmp  := dzRe * dzRe - dzIm * dzIm + jcxVal;
+      dzIm := 2.0 * dzRe * dzIm + jcyVal;
+      dzRe := tmp;
+    end;
+  end;
+
+  Result := MaxIter;
+end;
+
 
 { 4-Wide Parallel Kernels }
 
@@ -1285,6 +1564,7 @@ procedure TMyMandelbrotThread.DoMandelBrot;
 const
   escaperadius = 2.0;
   er2          = escaperadius * escaperadius;
+  DEM_BAILOUT2 = 256.0;
   SUB_OFFSETS  : array[0..3] of Double = (0.25, 0.75, 0.25, 0.75);
   SUB_OFFSETS_Y: array[0..3] of Double = (0.25, 0.25, 0.75, 0.75);
 
@@ -1293,11 +1573,25 @@ const
     Result := (A.B = B.B) and (A.G = B.G) and (A.R = B.R);
   end;
 
-  function EvalDeepPoint(const cxQD, cyQD: TQDouble; maxIter: Integer): Integer; inline;
+  function ApplyDEM(const col: TBGR; shade: Single): TBGR; inline;
+  begin
+    if shade >= 1.0 then
+      Result := col
+    else
+    begin
+      Result.R := Byte(Round(col.R * shade));
+      Result.G := Byte(Round(col.G * shade));
+      Result.B := Byte(Round(col.B * shade));
+    end;
+  end;
+
+  function EvalDeepPoint(const cxQD, cyQD: TQDouble; pixelSize: Double; maxIter: Integer; out outShade: Single): Integer; inline;
   var
     cx, cy, cy2, dx, q, dcRe, dcIm: Double;
     zxQD, zyQD, zx2QD, zy2QD: TQDouble;
+    derRe, derIm, tmpD, bailout: Double;
   begin
+    outShade := 1.0;
     cx := QDToDouble(cxQD);
     cy := QDToDouble(cyQD);
     cy2 := cy * cy;
@@ -1315,7 +1609,10 @@ const
     begin
       dcRe := QDToDouble(QDSub(cxQD, Form1.PerturbData.RefC_Re));
       dcIm := QDToDouble(QDSub(cyQD, Form1.PerturbData.RefC_Im));
-      Result := EvalMandelbrotPerturb(Form1.PerturbData, dcRe, dcIm, maxIter);
+      if fMInitParam.DEM then
+        Result := EvalMandelbrotPerturbDEM(Form1.PerturbData, dcRe, dcIm, pixelSize, maxIter, outShade)
+      else
+        Result := EvalMandelbrotPerturb(Form1.PerturbData, dcRe, dcIm, maxIter);
       if Result >= 0 then
         Exit;
     end;
@@ -1324,16 +1621,30 @@ const
     zyQD  := QDFromDouble(0.0);
     zx2QD := QDFromDouble(0.0);
     zy2QD := QDFromDouble(0.0);
+    derRe := 0.0;
+    derIm := 0.0;
+    if fMInitParam.DEM then bailout := DEM_BAILOUT2 else bailout := er2;
     Result := 0;
 
-    while (Result < maxIter) and ((zx2QD.x0 + zy2QD.x0) < er2) do
+    while (Result < maxIter) and ((zx2QD.x0 + zy2QD.x0) < bailout) do
     begin
+      if fMInitParam.DEM then
+      begin
+        cx := QDToDouble(zxQD);
+        cy := QDToDouble(zyQD);
+        tmpD  := 2.0 * (cx * derRe - cy * derIm) + 1.0;
+        derIm := 2.0 * (cx * derIm + cy * derRe);
+        derRe := tmpD;
+      end;
       zyQD  := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), cyQD);
       zxQD  := QDAdd(QDSub(zx2QD, zy2QD), cxQD);
       zx2QD := QDSqr(zxQD);
       zy2QD := QDSqr(zyQD);
       Inc(Result);
     end;
+
+    if fMInitParam.DEM and (Result < maxIter) then
+      outShade := ComputeDEMShade(zx2QD.x0 + zy2QD.x0, derRe * derRe + derIm * derIm, pixelSize);
   end;
 
 var
@@ -1350,6 +1661,8 @@ var
   pixelheight          : Double;
   zx, zy               : Double;
   zx2, zy2             : Double;
+  dzx, dzy, tmpD       : Double;
+  shade                : Single;
   cx4                  : TDouble4;
   iters4               : TInt4;
   allInside            : Boolean;
@@ -1412,57 +1725,68 @@ begin
       rowOffset := localiy * Self.Fixmax;
       localix := 0;
 
-      while localix <= Self.Fixmax - 4 do
+      if not Self.DEM then
       begin
-        if Self.fForceTerminate then Exit;
-
-        allInside := True;
-        for k := 0 to 3 do
+        while localix <= Self.Fixmax - 4 do
         begin
-          cx := QDToDouble(Self.Fcxmin) + (localix + k) * pixelwidth;
-          cx4[k] := cx;
+          if Self.fForceTerminate then Exit;
 
-          dx := cx + 1.0;
-          if (dx * dx + cy2) >= 0.0625 then
+          allInside := True;
+          for k := 0 to 3 do
           begin
-            dx := cx - 0.25;
-            q := dx * dx + cy2;
-            if (q * (q + dx)) >= (0.25 * cy2) then
-              allInside := False;
+            cx := QDToDouble(Self.Fcxmin) + (localix + k) * pixelwidth;
+            cx4[k] := cx;
+
+            dx := cx + 1.0;
+            if (dx * dx + cy2) >= 0.0625 then
+            begin
+              dx := cx - 0.25;
+              q := dx * dx + cy2;
+              if (q * (q + dx)) >= (0.25 * cy2) then
+                allInside := False;
+            end;
           end;
+
+          if allInside then
+          begin
+            rowPtr[localix]     := LUT[maxiteration];
+            rowPtr[localix + 1] := LUT[maxiteration];
+            rowPtr[localix + 2] := LUT[maxiteration];
+            rowPtr[localix + 3] := LUT[maxiteration];
+            if saveIter then
+            begin
+              Form1.IterBuffer[rowOffset + localix]     := maxiteration;
+              Form1.IterBuffer[rowOffset + localix + 1] := maxiteration;
+              Form1.IterBuffer[rowOffset + localix + 2] := maxiteration;
+              Form1.IterBuffer[rowOffset + localix + 3] := maxiteration;
+              Form1.DEMFactorBuffer[rowOffset + localix]     := 1.0;
+              Form1.DEMFactorBuffer[rowOffset + localix + 1] := 1.0;
+              Form1.DEMFactorBuffer[rowOffset + localix + 2] := 1.0;
+              Form1.DEMFactorBuffer[rowOffset + localix + 3] := 1.0;
+            end;
+          end
+          else
+          begin
+            Mandelbrot4xPascal(cx4, cy, maxiteration, iters4);
+            rowPtr[localix]     := LUT[iters4[0]];
+            rowPtr[localix + 1] := LUT[iters4[1]];
+            rowPtr[localix + 2] := LUT[iters4[2]];
+            rowPtr[localix + 3] := LUT[iters4[3]];
+            if saveIter then
+            begin
+              Form1.IterBuffer[rowOffset + localix]     := iters4[0];
+              Form1.IterBuffer[rowOffset + localix + 1] := iters4[1];
+              Form1.IterBuffer[rowOffset + localix + 2] := iters4[2];
+              Form1.IterBuffer[rowOffset + localix + 3] := iters4[3];
+              Form1.DEMFactorBuffer[rowOffset + localix]     := 1.0;
+              Form1.DEMFactorBuffer[rowOffset + localix + 1] := 1.0;
+              Form1.DEMFactorBuffer[rowOffset + localix + 2] := 1.0;
+              Form1.DEMFactorBuffer[rowOffset + localix + 3] := 1.0;
+            end;
+          end;
+
+          Inc(localix, 4);
         end;
-
-        if allInside then
-        begin
-          rowPtr[localix]     := LUT[maxiteration];
-          rowPtr[localix + 1] := LUT[maxiteration];
-          rowPtr[localix + 2] := LUT[maxiteration];
-          rowPtr[localix + 3] := LUT[maxiteration];
-          if saveIter then
-          begin
-            Form1.IterBuffer[rowOffset + localix]     := maxiteration;
-            Form1.IterBuffer[rowOffset + localix + 1] := maxiteration;
-            Form1.IterBuffer[rowOffset + localix + 2] := maxiteration;
-            Form1.IterBuffer[rowOffset + localix + 3] := maxiteration;
-          end;
-        end
-        else
-        begin
-          Mandelbrot4xPascal(cx4, cy, maxiteration, iters4);
-          rowPtr[localix]     := LUT[iters4[0]];
-          rowPtr[localix + 1] := LUT[iters4[1]];
-          rowPtr[localix + 2] := LUT[iters4[2]];
-          rowPtr[localix + 3] := LUT[iters4[3]];
-          if saveIter then
-          begin
-            Form1.IterBuffer[rowOffset + localix]     := iters4[0];
-            Form1.IterBuffer[rowOffset + localix + 1] := iters4[1];
-            Form1.IterBuffer[rowOffset + localix + 2] := iters4[2];
-            Form1.IterBuffer[rowOffset + localix + 3] := iters4[3];
-          end;
-        end;
-
-        Inc(localix, 4);
       end;
 
       while localix < Self.Fixmax do
@@ -1470,6 +1794,7 @@ begin
         if Self.fForceTerminate then Exit;
 
         cx := QDToDouble(Self.Fcxmin) + localix * pixelwidth;
+        shade := 1.0;
         dx := cx + 1.0;
         if (dx * dx + cy2) < 0.0625 then
           iteration := maxiteration
@@ -1482,21 +1807,44 @@ begin
           else
           begin
             zx := 0.0; zy := 0.0; zx2 := 0.0; zy2 := 0.0;
+            dzx := 0.0; dzy := 0.0;
             iteration := 0;
-            while (iteration < maxiteration) and (zx2 + zy2 < er2) do
+            if Self.DEM then
             begin
-              zy  := 2.0 * zx * zy + cy;
-              zx  := zx2 - zy2 + cx;
-              zx2 := zx * zx;
-              zy2 := zy * zy;
-              Inc(iteration);
+              while (iteration < maxiteration) and (zx2 + zy2 < DEM_BAILOUT2) do
+              begin
+                tmpD := 2.0 * (zx * dzx - zy * dzy) + 1.0;
+                dzy  := 2.0 * (zx * dzy + zy * dzx);
+                dzx  := tmpD;
+                zy   := 2.0 * zx * zy + cy;
+                zx   := zx2 - zy2 + cx;
+                zx2  := zx * zx;
+                zy2  := zy * zy;
+                Inc(iteration);
+              end;
+              if iteration < maxiteration then
+                shade := ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
+            end
+            else
+            begin
+              while (iteration < maxiteration) and (zx2 + zy2 < er2) do
+              begin
+                zy  := 2.0 * zx * zy + cy;
+                zx  := zx2 - zy2 + cx;
+                zx2 := zx * zx;
+                zy2 := zy * zy;
+                Inc(iteration);
+              end;
             end;
           end;
         end;
 
-        rowPtr[localix] := LUT[iteration];
+        rowPtr[localix] := ApplyDEM(LUT[iteration], shade);
         if saveIter then
+        begin
           Form1.IterBuffer[rowOffset + localix] := iteration;
+          Form1.DEMFactorBuffer[rowOffset + localix] := shade;
+        end;
         Inc(localix);
       end;
 
@@ -1512,91 +1860,91 @@ begin
         if Self.fForceTerminate then Exit;
 
         rowPtr := Form1.RowPointers[localiy];
-        if localiy > Self.fmyiymin then
-          prevRow := Form1.RowPointers[localiy - 1]
-        else
-          prevRow := nil;
-        if localiy < Self.fmyiymax - 1 then
-          nextRow := Form1.RowPointers[localiy + 1]
-        else
-          nextRow := nil;
-
+        if localiy > Self.fmyiymin then prevRow := Form1.RowPointers[localiy - 1] else prevRow := nil;
+        if localiy < Self.fmyiymax - 1 then nextRow := Form1.RowPointers[localiy + 1] else nextRow := nil;
         for localix := 0 to Self.Fixmax - 1 do
         begin
-          if (prevRow = nil) or (nextRow = nil) or (localix = 0) or (localix = Self.Fixmax - 1) then
-            isEdge := True
-          else
-          begin
-            curCol := rowPtr[localix];
-            isEdge := (not ColorsEqual(curCol, rowPtr[localix - 1])) or
-                      (not ColorsEqual(curCol, rowPtr[localix + 1])) or
-                      (not ColorsEqual(curCol, prevRow[localix])) or
-                      (not ColorsEqual(curCol, nextRow[localix]));
-          end;
-          edgeMask[localix] := isEdge;
+        if (prevRow = nil) or (nextRow = nil) or (localix = 0) or (localix = Self.Fixmax - 1) then
+        isEdge := True
+        else
+        begin
+        curCol := rowPtr[localix];
+        isEdge := (not ColorsEqual(curCol, rowPtr[localix - 1])) or
+        (not ColorsEqual(curCol, rowPtr[localix + 1])) or
+        (not ColorsEqual(curCol, prevRow[localix])) or
+        (not ColorsEqual(curCol, nextRow[localix]));
         end;
-
+        edgeMask[localix] := isEdge;
+        end;
         cy := QDToDouble(Self.Fcymin) + localiy * pixelheight;
-
         for localix := 0 to Self.Fixmax - 1 do
         begin
-          if not edgeMask[localix] then
-            Continue;
-
-          if Self.fForceTerminate then Exit;
-
-          cx := QDToDouble(Self.Fcxmin) + localix * pixelwidth;
-          sumR := 0;
-          sumG := 0;
-          sumB := 0;
-
-          for subIdx := 0 to 3 do
-          begin
-            subCx := cx + SUB_OFFSETS[subIdx] * pixelwidth;
-            subCy := cy + SUB_OFFSETS_Y[subIdx] * pixelheight;
-            cy2 := subCy * subCy;
-
-            dx := subCx + 1.0;
-            if (dx * dx + cy2) < 0.0625 then
-              iteration := maxiteration
-            else
-            begin
-              dx := subCx - 0.25;
-              q := dx * dx + cy2;
-              if (q * (q + dx)) < (0.25 * cy2) then
-                iteration := maxiteration
-              else
-              begin
-                zx := 0.0; zy := 0.0; zx2 := 0.0; zy2 := 0.0;
-                iteration := 0;
-                while (iteration < maxiteration) and (zx2 + zy2 < er2) do
-                begin
-                  zy  := 2.0 * zx * zy + subCy;
-                  zx  := zx2 - zy2 + subCx;
-                  zx2 := zx * zx;
-                  zy2 := zy * zy;
-                  Inc(iteration);
-                end;
-              end;
-            end;
-
-            sampleBGR := LUT[iteration];
-            Inc(sumR, sampleBGR.R);
-            Inc(sumG, sampleBGR.G);
-            Inc(sumB, sampleBGR.B);
-          end;
-
-          rowPtr[localix].R := Byte(sumR shr 2);
-          rowPtr[localix].G := Byte(sumG shr 2);
-          rowPtr[localix].B := Byte(sumB shr 2);
+        if not edgeMask[localix] then Continue;
+        if Self.fForceTerminate then Exit;
+        cx := QDToDouble(Self.Fcxmin) + localix * pixelwidth;
+        sumR := 0; sumG := 0; sumB := 0;
+        for subIdx := 0 to 3 do
+        begin
+        subCx := cx + SUB_OFFSETS[subIdx] * pixelwidth;
+        subCy := cy + SUB_OFFSETS_Y[subIdx] * pixelheight;
+        cy2 := subCy * subCy;
+        shade := 1.0;
+        dx := subCx + 1.0;
+        if (dx * dx + cy2) < 0.0625 then
+        iteration := maxiteration
+        else
+        begin
+        dx := subCx - 0.25;
+        q := dx * dx + cy2;
+        if (q * (q + dx)) < (0.25 * cy2) then
+        iteration := maxiteration
+        else
+        begin
+        zx := 0.0; zy := 0.0; zx2 := 0.0; zy2 := 0.0;
+        dzx := 0.0; dzy := 0.0;
+        iteration := 0;
+        if Self.DEM then
+        begin
+        while (iteration < maxiteration) and (zx2 + zy2 < DEM_BAILOUT2) do
+        begin
+        tmpD := 2.0 * (zx * dzx - zy * dzy) + 1.0;
+        dzy  := 2.0 * (zx * dzy + zy * dzx);
+        dzx  := tmpD;
+        zy   := 2.0 * zx * zy + subCy;
+        zx   := zx2 - zy2 + subCx;
+        zx2  := zx * zx;
+        zy2  := zy * zy;
+        Inc(iteration);
         end;
-
+        if iteration < maxiteration then
+        shade := ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
+        end
+        else
+        begin
+        while (iteration < maxiteration) and (zx2 + zy2 < er2) do
+        begin
+        zy  := 2.0 * zx * zy + subCy;
+        zx  := zx2 - zy2 + subCx;
+        zx2 := zx * zx;
+        zy2 := zy * zy;
+        Inc(iteration);
+        end;
+        end;
+        end;
+        end;
+        sampleBGR := ApplyDEM(LUT[iteration], shade);
+        Inc(sumR, sampleBGR.R); Inc(sumG, sampleBGR.G); Inc(sumB, sampleBGR.B);
+        end;
+        rowPtr[localix].R := Byte(sumR shr 2);
+        rowPtr[localix].G := Byte(sumG shr 2);
+        rowPtr[localix].B := Byte(sumB shr 2);
+        end;
         InterlockedExchange(fProgressPercent, (100 * (chunkHeight + (localiy - Self.fmyiymin + 1))) div totalSteps);
- InterlockedIncrement(Form1.CompletedRows);
-end;
-end;
-end
-  else
+        InterlockedIncrement(Form1.CompletedRows);
+        end;
+        end;
+        end
+    else
   begin
     for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
@@ -1611,10 +1959,13 @@ end
         if Self.fForceTerminate then Exit;
 
         cxQD := QDAdd(Self.Fcxmin, QDMulDouble(pixelwidthQD, localix));
-        iteration := EvalDeepPoint(cxQD, cyQD, maxiteration);
-        rowPtr[localix] := LUT[iteration];
+        iteration := EvalDeepPoint(cxQD, cyQD, pixelwidth, maxiteration, shade);
+        rowPtr[localix] := ApplyDEM(LUT[iteration], shade);
         if saveIter then
+        begin
           Form1.IterBuffer[rowOffset + localix] := iteration;
+          Form1.DEMFactorBuffer[rowOffset + localix] := shade;
+        end;
       end;
 
       InterlockedExchange(fProgressPercent, (100 * (localiy - Self.fmyiymin + 1)) div totalSteps);
@@ -1629,14 +1980,8 @@ end
         if Self.fForceTerminate then Exit;
 
         rowPtr := Form1.RowPointers[localiy];
-        if localiy > Self.fmyiymin then
-          prevRow := Form1.RowPointers[localiy - 1]
-        else
-          prevRow := nil;
-        if localiy < Self.fmyiymax - 1 then
-          nextRow := Form1.RowPointers[localiy + 1]
-        else
-          nextRow := nil;
+        if localiy > Self.fmyiymin then prevRow := Form1.RowPointers[localiy - 1] else prevRow := nil;
+        if localiy < Self.fmyiymax - 1 then nextRow := Form1.RowPointers[localiy + 1] else nextRow := nil;
 
         for localix := 0 to Self.Fixmax - 1 do
         begin
@@ -1657,26 +2002,20 @@ end
 
         for localix := 0 to Self.Fixmax - 1 do
         begin
-          if not edgeMask[localix] then
-            Continue;
-
+          if not edgeMask[localix] then Continue;
           if Self.fForceTerminate then Exit;
 
           cxQD := QDAdd(Self.Fcxmin, QDMulDouble(pixelwidthQD, localix));
-          sumR := 0;
-          sumG := 0;
-          sumB := 0;
+          sumR := 0; sumG := 0; sumB := 0;
 
           for subIdx := 0 to 3 do
           begin
             subCxQD := QDAdd(cxQD, QDMulDouble(pixelwidthQD, SUB_OFFSETS[subIdx]));
             subCyQD := QDAdd(cyQD, QDMulDouble(pixelheightQD, SUB_OFFSETS_Y[subIdx]));
-            iteration := EvalDeepPoint(subCxQD, subCyQD, maxiteration);
+            iteration := EvalDeepPoint(subCxQD, subCyQD, pixelwidth, maxiteration, shade);
 
-            sampleBGR := LUT[iteration];
-            Inc(sumR, sampleBGR.R);
-            Inc(sumG, sampleBGR.G);
-            Inc(sumB, sampleBGR.B);
+            sampleBGR := ApplyDEM(LUT[iteration], shade);
+            Inc(sumR, sampleBGR.R); Inc(sumG, sampleBGR.G); Inc(sumB, sampleBGR.B);
           end;
 
           rowPtr[localix].R := Byte(sumR shr 2);
@@ -1694,6 +2033,7 @@ end
   if not Self.fForceTerminate then
     Self.Synchronize(@ThreadFinished);
 end;
+
 { TMyJuliaThread }
 
 constructor TMyJuliaThread.Create(CreateSuspended: boolean; ParamThreadNumber: integer; JInitRecord: TJInitParam);
@@ -1738,6 +2078,7 @@ end;
 
 procedure TMyJuliaThread.DoJulia;
 const
+  DEM_BAILOUT2 = 256.0;
   SUB_OFFSETS  : array[0..3] of Double = (0.25, 0.75, 0.25, 0.75);
   SUB_OFFSETS_Y: array[0..3] of Double = (0.25, 0.25, 0.75, 0.75);
 
@@ -1746,15 +2087,31 @@ const
     Result := (A.B = B.B) and (A.G = B.G) and (A.R = B.R);
   end;
 
-  function EvalDeepJuliaPoint(pxOffset, pyOffset, dz0Re, dz0Im: Double; const stepXQD, stepYQD: TQDouble; maxIter: Integer): Integer; inline;
+  function ApplyDEM(const col: TBGR; shade: Single): TBGR; inline;
+  begin
+    if shade >= 1.0 then
+      Result := col
+    else
+    begin
+      Result.R := Byte(Round(col.R * shade));
+      Result.G := Byte(Round(col.G * shade));
+      Result.B := Byte(Round(col.B * shade));
+    end;
+  end;
+
+  function EvalDeepJuliaPoint(pxOffset, pyOffset, dz0Re, dz0Im, pixelSize: Double; const stepXQD, stepYQD: TQDouble; maxIter: Integer; out outShade: Single): Integer; inline;
   var
     zxQD, zyQD, zx2QD, zy2QD, chkXQD, chkYQD: TQDouble;
-    dx, dy: Double;
+    dx, dy, derRe, derIm, tmpD, bailout: Double;
     steps, periodLimit: Integer;
   begin
+    outShade := 1.0;
     if Form1.PerturbData.Active then
     begin
-      Result := EvalJuliaPerturb(Form1.PerturbData, dz0Re, dz0Im, QDToDouble(fJInitParam.jcx), QDToDouble(fJInitParam.jcy), maxIter);
+      if fJInitParam.DEM then
+        Result := EvalJuliaPerturbDEM(Form1.PerturbData, dz0Re, dz0Im, pixelSize, QDToDouble(fJInitParam.jcx), QDToDouble(fJInitParam.jcy), maxIter, outShade)
+      else
+        Result := EvalJuliaPerturb(Form1.PerturbData, dz0Re, dz0Im, QDToDouble(fJInitParam.jcx), QDToDouble(fJInitParam.jcy), maxIter);
       if Result >= 0 then
         Exit;
     end;
@@ -1765,12 +2122,24 @@ const
     zy2QD  := QDSqr(zyQD);
     chkXQD := zxQD;
     chkYQD := zyQD;
+    derRe  := 1.0;
+    derIm  := 0.0;
+    if fJInitParam.DEM then bailout := DEM_BAILOUT2 else bailout := 4.0;
     Result := 0;
     steps  := 0;
     periodLimit := 8;
 
-    while ((zx2QD.x0 + zy2QD.x0) < 4.0) and (Result < maxIter) do
+    while ((zx2QD.x0 + zy2QD.x0) < bailout) and (Result < maxIter) do
     begin
+      if fJInitParam.DEM then
+      begin
+        dx := QDToDouble(zxQD);
+        dy := QDToDouble(zyQD);
+        tmpD  := 2.0 * (dx * derRe - dy * derIm);
+        derIm := 2.0 * (dx * derIm + dy * derRe);
+        derRe := tmpD;
+      end;
+
       zyQD  := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), fJInitParam.jcy);
       zxQD  := QDAdd(QDSub(zx2QD, zy2QD), fJInitParam.jcx);
       zx2QD := QDSqr(zxQD);
@@ -1791,10 +2160,15 @@ const
         chkYQD := zyQD;
       end;
     end;
+
+    if fJInitParam.DEM and (Result < maxIter) then
+      outShade := ComputeDEMShade(zx2QD.x0 + zy2QD.x0, derRe * derRe + derIm * derIm, pixelSize);
   end;
 
 var
   jzx, jzy, tmp        : Double;
+  dzx, dzy, tmpD       : Double;
+  shade                : Single;
   cx, cy               : Double;
   moveXVal, moveYVal   : Double;
   x, y, subIdx         : integer;
@@ -1840,8 +2214,7 @@ begin
   invHalfZoomX := 2.0 / (0.5 * zoomVal * Self.Fixmax);
   invHalfZoomY := 2.0 / (0.5 * zoomVal * Self.Fiymax);
 
-    useHighPrec := (Abs(invHalfZoomX) < 1e-13) or (Abs(invHalfZoomY) < 1e-13);
-
+  useHighPrec := (Abs(invHalfZoomX) < 1e-13) or (Abs(invHalfZoomY) < 1e-13);
 
   LUT := BuildPaletteLUT(Self.jmaxiterations, Self.Pallette, Self.PhaseOffset);
   saveIter := (not Form1.Saving) and (Length(Form1.IterBuffer) = Self.Fixmax * Self.Fiymax);
@@ -1861,9 +2234,6 @@ begin
     moveXVal := QDToDouble(Self.moveX);
     moveYVal := QDToDouble(Self.moveY);
 
-    // =========================================================================
-    // PASS 1 (64-bit Double): Fast 1x base render
-    // =========================================================================
     for y := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
@@ -1877,19 +2247,42 @@ begin
 
         jzx := (x - halfFixmax) * invHalfZoomX + moveXVal;
         jzy := (y - halfFiymax) * invHalfZoomY + moveYVal;
+        dzx := 1.0; dzy := 0.0;
+        shade := 1.0;
         i := 0;
 
-        while (jzx * jzx + jzy * jzy < 4.0) and (i < Self.jmaxiterations) do
+        if Self.DEM then
         begin
-          tmp := jzx * jzx - jzy * jzy + cx;
-          jzy := 2.0 * jzx * jzy + cy;
-          jzx := tmp;
-          Inc(i);
+          while (jzx * jzx + jzy * jzy < DEM_BAILOUT2) and (i < Self.jmaxiterations) do
+          begin
+            tmpD := 2.0 * (jzx * dzx - jzy * dzy);
+            dzy  := 2.0 * (jzx * dzy + jzy * dzx);
+            dzx  := tmpD;
+            tmp  := jzx * jzx - jzy * jzy + cx;
+            jzy  := 2.0 * jzx * jzy + cy;
+            jzx  := tmp;
+            Inc(i);
+          end;
+          if i < Self.jmaxiterations then
+            shade := ComputeDEMShade(jzx * jzx + jzy * jzy, dzx * dzx + dzy * dzy, invHalfZoomX);
+        end
+        else
+        begin
+          while (jzx * jzx + jzy * jzy < 4.0) and (i < Self.jmaxiterations) do
+          begin
+            tmp := jzx * jzx - jzy * jzy + cx;
+            jzy := 2.0 * jzx * jzy + cy;
+            jzx := tmp;
+            Inc(i);
+          end;
         end;
 
-        rowPtr[x] := LUT[i];
+        rowPtr[x] := ApplyDEM(LUT[i], shade);
         if saveIter then
+        begin
           Form1.IterBuffer[rowOffset + x] := i;
+          Form1.DEMFactorBuffer[rowOffset + x] := shade;
+        end;
       end;
 
       InterlockedExchange(fProgressPercent, (100 * (y - Self.fmyiymin + 1)) div totalSteps);
@@ -1897,9 +2290,6 @@ begin
         InterlockedIncrement(Form1.CompletedRows);
     end;
 
-    // =========================================================================
-    // PASS 2 (64-bit Adaptive SSAA): Supersample ONLY edge pixels
-    // =========================================================================
     if Self.SSAA then
     begin
       for y := Self.fmyiymin to Self.fmyiymax - 1 do
@@ -1935,15 +2325,35 @@ begin
           begin
             jzx := ((x + SUB_OFFSETS[subIdx]) - halfFixmax) * invHalfZoomX + moveXVal;
             jzy := ((y + SUB_OFFSETS_Y[subIdx]) - halfFiymax) * invHalfZoomY + moveYVal;
+            dzx := 1.0; dzy := 0.0;
+            shade := 1.0;
             i := 0;
-            while (jzx * jzx + jzy * jzy < 4.0) and (i < Self.jmaxiterations) do
+            if Self.DEM then
             begin
-              tmp := jzx * jzx - jzy * jzy + cx;
-              jzy := 2.0 * jzx * jzy + cy;
-              jzx := tmp;
-              Inc(i);
+              while (jzx * jzx + jzy * jzy < DEM_BAILOUT2) and (i < Self.jmaxiterations) do
+              begin
+                tmpD := 2.0 * (jzx * dzx - jzy * dzy);
+                dzy  := 2.0 * (jzx * dzy + jzy * dzx);
+                dzx  := tmpD;
+                tmp  := jzx * jzx - jzy * jzy + cx;
+                jzy  := 2.0 * jzx * jzy + cy;
+                jzx  := tmp;
+                Inc(i);
+              end;
+              if i < Self.jmaxiterations then
+                shade := ComputeDEMShade(jzx * jzx + jzy * jzy, dzx * dzx + dzy * dzy, invHalfZoomX);
+            end
+            else
+            begin
+              while (jzx * jzx + jzy * jzy < 4.0) and (i < Self.jmaxiterations) do
+              begin
+                tmp := jzx * jzx - jzy * jzy + cx;
+                jzy := 2.0 * jzx * jzy + cy;
+                jzx := tmp;
+                Inc(i);
+              end;
             end;
-            sampleBGR := LUT[i];
+            sampleBGR := ApplyDEM(LUT[i], shade);
             Inc(sumR, sampleBGR.R); Inc(sumG, sampleBGR.G); Inc(sumB, sampleBGR.B);
           end;
 
@@ -1963,6 +2373,7 @@ begin
     stepYQD  := QDDivDouble(QDDivDouble(QDFromDouble(4.0), zoomVal), Self.Fiymax);
     stepXVal := QDToDouble(stepXQD);
     stepYVal := QDToDouble(stepYQD);
+
     if Form1.PerturbData.Active then
     begin
       refOffX := QDToDouble(QDSub(Self.moveX, Form1.PerturbData.RefC_Re));
@@ -1974,9 +2385,6 @@ begin
       refOffY := 0.0;
     end;
 
-    // =========================================================================
-    // PASS 1 (Deep Zoom Julia): Perturbation + Series Approximation + Fallback
-    // =========================================================================
     for y := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
@@ -1990,10 +2398,13 @@ begin
         if Self.fForceTerminate then Exit;
 
         dz0Re := (x - halfFixmax) * stepXVal + refOffX;
-        i := EvalDeepJuliaPoint(x - halfFixmax, y - halfFiymax, dz0Re, dz0Im, stepXQD, stepYQD, Self.jmaxiterations);
-        rowPtr[x] := LUT[i];
+        i := EvalDeepJuliaPoint(x - halfFixmax, y - halfFiymax, dz0Re, dz0Im, stepXVal, stepXQD, stepYQD, Self.jmaxiterations, shade);
+        rowPtr[x] := ApplyDEM(LUT[i], shade);
         if saveIter then
+        begin
           Form1.IterBuffer[rowOffset + x] := i;
+          Form1.DEMFactorBuffer[rowOffset + x] := shade;
+        end;
       end;
 
       InterlockedExchange(fProgressPercent, (100 * (y - Self.fmyiymin + 1)) div totalSteps);
@@ -2001,9 +2412,6 @@ begin
         InterlockedIncrement(Form1.CompletedRows);
     end;
 
-    // =========================================================================
-    // PASS 2 (Deep Zoom Julia Adaptive SSAA): Supersample ONLY edge pixels
-    // =========================================================================
     if Self.SSAA then
     begin
       for y := Self.fmyiymin to Self.fmyiymax - 1 do
@@ -2043,9 +2451,9 @@ begin
             i := EvalDeepJuliaPoint(
               (x + SUB_OFFSETS[subIdx]) - halfFixmax,
               (y + SUB_OFFSETS_Y[subIdx]) - halfFiymax,
-              dz0Re, dz0Im, stepXQD, stepYQD, Self.jmaxiterations);
+              dz0Re, dz0Im, stepXVal, stepXQD, stepYQD, Self.jmaxiterations, shade);
 
-            sampleBGR := LUT[i];
+            sampleBGR := ApplyDEM(LUT[i], shade);
             Inc(sumR, sampleBGR.R); Inc(sumG, sampleBGR.G); Inc(sumB, sampleBGR.B);
           end;
 
@@ -2140,6 +2548,8 @@ begin
   RadioGroup2.Enabled := True;
   MSSAACheckBox.Enabled := True;
   JSSAACheckBox1.Enabled := True;
+  DEMCheckBox.Enabled := True;
+  PaletteTrackBar.Enabled := True;
   Edit1.Enabled := True;
   UpDown1.Enabled := True;
   BitBtn2.Enabled := True;
@@ -2155,6 +2565,8 @@ begin
   RadioGroup2.Enabled := False;
   MSSAACheckBox.Enabled := False;
   JSSAACheckBox1.Enabled := False;
+  DEMCheckBox.Enabled := False;
+  PaletteTrackBar.Enabled := False;
   Edit1.Enabled := False;
   UpDown1.Enabled := False;
   BitBtn2.Enabled := False;
@@ -2254,7 +2666,10 @@ begin
   y1 := 1;
   y2 := 1;
   MandelbrotDrawed := False;
-  Pallette := 1;
+  if RadioGroup2.ItemIndex >= 0 then
+    Pallette := RadioGroup2.ItemIndex + 1
+  else
+    Pallette := 1;
 end;
 
 procedure TForm1.UpdateInfo();
@@ -2809,13 +3224,27 @@ var
   Bmp: TBitmap;
   x, y, idx, iter: Integer;
   rowPtr: PBGR;
+  col: TBGR;
+  shade: Single;
+  hasDEM: Boolean;
 begin
-  if not ThreadsDone then Exit;
-  if (IterBufWidth <= 0) or (IterBufHeight <= 0) then Exit;
-  if Length(IterBuffer) <> IterBufWidth * IterBufHeight then Exit;
-  if IterBufIsMandelbrot <> (RadioGroup1.ItemIndex = 0) then Exit;
+  if RadioGroup2.ItemIndex >= 0 then
+    Form1.Pallette := RadioGroup2.ItemIndex + 1;
 
-  LUT := BuildPaletteLUT(IterBufMaxIter, Pallette, PaletteTrackBar.Position);
+  if not ThreadsDone then Exit;
+
+  // If no cached iteration buffer exists yet for the active view, trigger a render
+  if (IterBufWidth <= 0) or (IterBufHeight <= 0) or
+     (Length(IterBuffer) <> IterBufWidth * IterBufHeight) or
+     (IterBufIsMandelbrot <> (RadioGroup1.ItemIndex = 0)) then
+  begin
+    if MandelbrotDrawed or (RadioGroup1.ItemIndex = 1) then
+      BitBtn2Click(Nil);
+    Exit;
+  end;
+
+  LUT := BuildPaletteLUT(IterBufMaxIter, Form1.Pallette, PaletteTrackBar.Position);
+  hasDEM := (Length(DEMFactorBuffer) = Length(IterBuffer));
 
   Bmp := TBitmap.Create;
   try
@@ -2831,28 +3260,46 @@ begin
         iter := IterBuffer[idx];
         if iter < 0 then iter := 0
         else if iter > IterBufMaxIter then iter := IterBufMaxIter;
-        rowPtr[x] := LUT[iter];
+        col := LUT[iter];
+        if hasDEM then
+        begin
+          shade := DEMFactorBuffer[idx];
+          if shade < 1.0 then
+          begin
+            col.R := Byte(Round(col.R * shade));
+            col.G := Byte(Round(col.G * shade));
+            col.B := Byte(Round(col.B * shade));
+          end;
+        end;
+        rowPtr[x] := col;
         Inc(idx);
       end;
     end;
 
     if IterBufIsMandelbrot then
-      MandelbrotImage.Picture.Bitmap.Assign(Bmp)
+    begin
+      MandelbrotImage.Picture.Bitmap.Assign(Bmp);
+      MandelbrotImage.Invalidate;
+    end
     else
+    begin
       JuliaImage.Picture.Bitmap.Assign(Bmp);
+      JuliaImage.Invalidate;
+    end;
   finally
     Bmp.Free;
   end;
 end;
 
-procedure TForm1.PaletteTrackBarChange(Sender: TObject);
+procedure TForm1.RadioGroup2SelectionChanged(Sender: TObject);
 begin
+  if RadioGroup2.ItemIndex >= 0 then
+    Form1.Pallette := RadioGroup2.ItemIndex + 1;
   RecolorActiveFractal;
 end;
 
-procedure TForm1.RadioGroup2SelectionChanged(Sender: TObject);
+procedure TForm1.PaletteTrackBarChange(Sender: TObject);
 begin
-  Form1.Pallette := RadioGroup2.ItemIndex + 1;
   RecolorActiveFractal;
 end;
 
@@ -2881,6 +3328,9 @@ begin
     end;
     UpdateInfo();
   end;
+
+  if RadioGroup2.ItemIndex >= 0 then
+    Form1.Pallette := RadioGroup2.ItemIndex + 1;
 
   if Form1.Saving then
   begin
@@ -2911,40 +3361,42 @@ begin
     IterBufMaxIter := StrToIntDef(Form1.Edit1.Text, 200);
     IterBufIsMandelbrot := (RadioGroup1.ItemIndex = 0);
     SetLength(IterBuffer, targetW * targetH);
+    SetLength(DEMFactorBuffer, targetW * targetH);
   end;
 
   case RadioGroup1.ItemIndex of
-  1:
-    begin
-      Label31.Caption := 'Rendering Julia set: 0%';
-      Form1.ProgressBar1.Max := targetH;
-      Form1.ProgressBar1.Position := 0;
-      for i := 0 to CPU - 1 do
-        JuliaProgress[i].Position := 0;
+    1:
+      begin
+        Label31.Caption := 'Rendering Julia set: 0%';
+        Form1.ProgressBar1.Max := targetH;
+        Form1.ProgressBar1.Position := 0;
+        for i := 0 to CPU - 1 do
+          JuliaProgress[i].Position := 0;
 
-      TimerSet := tsJulia;
-      JP.CPU := Form1.CPU;
-      JP.SaveZoom := Form1.ASaveZoom;
-      JP.jcx := Form1.jcx;
-      JP.jcy := Form1.jcy;
-      JP.zoom := Form1.zoom;
-      JP.MoveX := Form1.moveX;
-      JP.MoveY := Form1.moveY;
-      JP.jmaxiterations := StrToIntDef(Form1.Edit1.Text, 200);
-      JP.Pallette := Form1.Pallette;
-      JP.PhaseOffset := Form1.PaletteTrackBar.Position;
-      JP.SSAA := Form1.JSSAACheckBox1.Checked;
-      JP.Fixmax := targetW;
-      JP.Fiymax := targetH;
+        TimerSet := tsJulia;
+        JP.CPU := Form1.CPU;
+        JP.SaveZoom := Form1.ASaveZoom;
+        JP.jcx := Form1.jcx;
+        JP.jcy := Form1.jcy;
+        JP.zoom := Form1.zoom;
+        JP.MoveX := Form1.moveX;
+        JP.MoveY := Form1.moveY;
+        JP.jmaxiterations := StrToIntDef(Form1.Edit1.Text, 200);
+        JP.Pallette := Form1.Pallette;
+        JP.PhaseOffset := Form1.PaletteTrackBar.Position;
+        JP.SSAA := Form1.JSSAACheckBox1.Checked;
+        JP.DEM := Form1.DEMCheckBox.Checked;
+        JP.Fixmax := targetW;
+        JP.Fiymax := targetH;
 
-      if (targetW > 0) and (Abs(4.0 / (QDToDouble(Form1.zoom) * targetW)) < 1e-13) then
-        BuildJuliaPerturbationData(Form1.moveX, Form1.moveY, Form1.jcx, Form1.jcy, QDToDouble(Form1.zoom), JP.jmaxiterations, PerturbData)
-      else
-        PerturbData.Active := False;
+        if (targetW > 0) and (Abs(4.0 / (QDToDouble(Form1.zoom) * targetW)) < 1e-13) then
+          BuildJuliaPerturbationData(Form1.moveX, Form1.moveY, Form1.jcx, Form1.jcy, QDToDouble(Form1.zoom), JP.jmaxiterations, PerturbData)
+        else
+          PerturbData.Active := False;
 
-      for i := Low(JThreads) to High(JThreads) do
-        JThreads[i] := TMyJuliaThread.Create(False, i, JP);
-    end;
+        for i := Low(JThreads) to High(JThreads) do
+          JThreads[i] := TMyJuliaThread.Create(False, i, JP);
+      end;
     0:
       begin
         MandelbrotDrawed := True;
@@ -2965,6 +3417,7 @@ begin
         MP.Pallette := Form1.Pallette;
         MP.PhaseOffset := Form1.PaletteTrackBar.Position;
         MP.SSAA := Form1.MSSAACheckBox.Checked;
+        MP.DEM := Form1.DEMCheckBox.Checked;
         MP.Fixmax := targetW;
         MP.Fiymax := targetH;
 
@@ -2983,7 +3436,6 @@ begin
       end;
   end;
 end;
-
 
 procedure TForm1.BitBtn3Click(Sender: TObject);
 const
