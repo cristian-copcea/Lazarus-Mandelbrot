@@ -781,7 +781,7 @@ function EvalMandelbrotPerturb(
   dcRe, dcIm: Double;
   MaxIter: Integer): Integer; inline;
 const
-  GLITCH_TOL = 1e-6;
+  GLITCH_TOL = 1e-12;
 var
   dc, d2, d3, dz, zRef: TComplexD;
   dzRe, dzIm, nextDzRe, nextDzIm: Double;
@@ -841,6 +841,264 @@ begin
 
   Result := MaxIter;
 end;
+// Computes the 256-bit center reference orbit + 3-term Series Approximation for Julia sets
+procedure BuildJuliaPerturbationData(
+  const moveX, moveY, jcx, jcy: TQDouble;
+  zoomVal: Double;
+  MaxIter: Integer;
+  out PData: TPerturbData);
+var
+  zxQD, zyQD, zx2QD, zy2QD: TQDouble;
+  bestXQD, bestYQD, candXQD, candYQD: TQDouble;
+  stepQD: TQDouble;
+  zCur, twoZ, A, B, C, nextA, nextB, nextC, A2, AB: TComplexD;
+  maxDeltaR, maxDeltaR2, maxDeltaR3: Double;
+  magA, magC: Double;
+  n, gx, gy, candIter, bestIter: Integer;
+  seriesValid: Boolean;
+begin
+  PData.Active := True;
+  if zoomVal = 0.0 then zoomVal := 1.0;
+
+  // 1. Sample a 5x5 grid across the viewport to pick the longest-surviving reference point
+  //    so MaxRefIter reaches MaxIter and pixels don't fall back to slow 256-bit math!
+  bestXQD  := moveX;
+  bestYQD  := moveY;
+  bestIter := -1;
+  stepQD   := QDDivDouble(QDFromDouble(0.8), zoomVal); // spans [-1.6/zoom, +1.6/zoom]
+
+  for gy := -2 to 2 do
+  begin
+    for gx := -2 to 2 do
+    begin
+      candXQD := QDAdd(moveX, QDMulDouble(stepQD, gx));
+      candYQD := QDAdd(moveY, QDMulDouble(stepQD, gy));
+      zxQD  := candXQD;
+      zyQD  := candYQD;
+      zx2QD := QDSqr(zxQD);
+      zy2QD := QDSqr(zyQD);
+      candIter := 0;
+
+      while (candIter < MaxIter) and ((zx2QD.x0 + zy2QD.x0) < 256.0) do
+      begin
+        zyQD  := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), jcy);
+        zxQD  := QDAdd(QDSub(zx2QD, zy2QD), jcx);
+        zx2QD := QDSqr(zxQD);
+        zy2QD := QDSqr(zyQD);
+        Inc(candIter);
+      end;
+
+      if candIter > bestIter then
+      begin
+        bestIter := candIter;
+        bestXQD  := candXQD;
+        bestYQD  := candYQD;
+      end;
+
+      if bestIter >= MaxIter then Break;
+    end;
+    if bestIter >= MaxIter then Break;
+  end;
+
+  PData.RefC_Re := bestXQD;
+  PData.RefC_Im := bestYQD;
+
+  // Worst-case corner distance from the chosen reference point (up to full viewport width)
+  maxDeltaR  := 5.6568542494923806 / zoomVal;
+  maxDeltaR2 := maxDeltaR * maxDeltaR;
+  maxDeltaR3 := maxDeltaR2 * maxDeltaR;
+
+  SetLength(PData.RefOrbit, MaxIter + 1);
+  SetLength(PData.RefMag2, MaxIter + 1);
+
+  zxQD  := bestXQD;
+  zyQD  := bestYQD;
+  zx2QD := QDSqr(zxQD);
+  zy2QD := QDSqr(zyQD);
+
+  A.re := 1.0; A.im := 0.0;
+  B.re := 0.0; B.im := 0.0;
+  C.re := 0.0; C.im := 0.0;
+
+  PData.SkipIter := 0;
+  PData.SkipA := A;
+  PData.SkipB := B;
+  PData.SkipC := C;
+  seriesValid := True;
+
+  n := 0;
+  while (n < MaxIter) and ((zx2QD.x0 + zy2QD.x0) < 256.0) do
+  begin
+    zCur.re := QDToDouble(zxQD);
+    zCur.im := QDToDouble(zyQD);
+    PData.RefOrbit[n] := zCur;
+    PData.RefMag2[n]  := zCur.re * zCur.re + zCur.im * zCur.im;
+
+    if seriesValid and (n < MaxIter - 2) then
+    begin
+      twoZ.re := 2.0 * zCur.re;
+      twoZ.im := 2.0 * zCur.im;
+
+      nextA := CMul(twoZ, A);
+
+      A2 := CMul(A, A);
+      nextB := CAdd(CMul(twoZ, B), A2);
+
+      AB := CMul(A, B);
+      AB.re := 2.0 * AB.re;
+      AB.im := 2.0 * AB.im;
+      nextC := CAdd(CMul(twoZ, C), AB);
+
+      if n >= 4 then
+      begin
+        if (Abs(nextC.re) < 1e150) and (Abs(nextC.im) < 1e150) and
+           (Abs(nextB.re) < 1e150) and (Abs(nextB.im) < 1e150) then
+        begin
+          magA := Sqrt(CMag2(nextA)) * maxDeltaR;
+          magC := Sqrt(CMag2(nextC)) * maxDeltaR3;
+          if (magA > 0.0) and (magC < magA * 1e-4) and (magA < 0.1) then
+          begin
+            A := nextA;
+            B := nextB;
+            C := nextC;
+            PData.SkipIter := n + 1;
+            PData.SkipA := A;
+            PData.SkipB := B;
+            PData.SkipC := C;
+          end
+          else
+            seriesValid := False;
+        end
+        else
+          seriesValid := False;
+      end
+      else
+      begin
+        A := nextA;
+        B := nextB;
+        C := nextC;
+      end;
+    end;
+
+    zyQD  := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), jcy);
+    zxQD  := QDAdd(QDSub(zx2QD, zy2QD), jcx);
+    zx2QD := QDSqr(zxQD);
+    zy2QD := QDSqr(zyQD);
+    Inc(n);
+  end;
+
+  zCur.re := QDToDouble(zxQD);
+  zCur.im := QDToDouble(zyQD);
+  PData.RefOrbit[n] := zCur;
+  PData.RefMag2[n]  := zCur.re * zCur.re + zCur.im * zCur.im;
+  PData.MaxRefIter  := n;
+end;
+
+
+// Evaluates a single Julia pixel via Perturbation + Series Approximation.
+// Returns iteration count (0..MaxIter), or -1 if glitch/rebasing requires 256-bit fallback.
+// Evaluates a Julia pixel via 256-bit Perturbation + Series Approximation,
+// seamlessly continuing in native 64-bit Double if the reference orbit escapes early.
+function EvalJuliaPerturb(
+  const PData: TPerturbData;
+  dz0Re, dz0Im: Double;
+  const jcxVal, jcyVal: Double;
+  MaxIter: Integer): Integer; inline;
+const
+  GLITCH_TOL = 1e-12;
+var
+  d0, d2, d3, dz, zRef: TComplexD;
+  dzRe, dzIm, nextDzRe, nextDzIm: Double;
+  fullRe, fullIm, fullMag2, refMag2, tmp: Double;
+  iter, maxRef: Integer;
+begin
+  d0.re := dz0Re;
+  d0.im := dz0Im;
+
+  if PData.SkipIter > 0 then
+  begin
+    d2 := CMul(d0, d0);
+    d3 := CMul(d2, d0);
+    dz.re := (PData.SkipA.re * d0.re - PData.SkipA.im * d0.im) +
+             (PData.SkipB.re * d2.re - PData.SkipB.im * d2.im) +
+             (PData.SkipC.re * d3.re - PData.SkipC.im * d3.im);
+    dz.im := (PData.SkipA.re * d0.im + PData.SkipA.im * d0.re) +
+             (PData.SkipB.re * d2.im + PData.SkipB.im * d2.re) +
+             (PData.SkipC.re * d3.im + PData.SkipC.im * d3.re);
+    dzRe := dz.re;
+    dzIm := dz.im;
+    iter := PData.SkipIter;
+  end
+  else
+  begin
+    dzRe := dz0Re;
+    dzIm := dz0Im;
+    iter := 0;
+  end;
+
+  maxRef := PData.MaxRefIter;
+
+  while iter < MaxIter do
+  begin
+    // Reference orbit escaped early: continue seamlessly in native 64-bit Double!
+    if iter > maxRef then
+    begin
+      while (iter < MaxIter) and (dzRe * dzRe + dzIm * dzIm < 4.0) do
+      begin
+        tmp := dzRe * dzRe - dzIm * dzIm + jcxVal;
+        dzIm := 2.0 * dzRe * dzIm + jcyVal;
+        dzRe := tmp;
+        Inc(iter);
+      end;
+      Exit(iter);
+    end;
+
+    zRef := PData.RefOrbit[iter];
+    fullRe := zRef.re + dzRe;
+    fullIm := zRef.im + dzIm;
+    fullMag2 := fullRe * fullRe + fullIm * fullIm;
+
+    if fullMag2 >= 4.0 then
+      Exit(iter);
+
+    // Pauldelbrot glitch check -> continue from exact fullRe/fullIm in native 64-bit Double
+    refMag2 := PData.RefMag2[iter];
+    if (refMag2 > 1e-12) and (fullMag2 < refMag2 * GLITCH_TOL) then
+    begin
+      while (iter < MaxIter) and (fullRe * fullRe + fullIm * fullIm < 4.0) do
+      begin
+        tmp := fullRe * fullRe - fullIm * fullIm + jcxVal;
+        fullIm := 2.0 * fullRe * fullIm + jcyVal;
+        fullRe := tmp;
+        Inc(iter);
+      end;
+      Exit(iter);
+    end;
+
+    nextDzRe := 2.0 * (zRef.re * dzRe - zRef.im * dzIm) + (dzRe * dzRe - dzIm * dzIm);
+    nextDzIm := 2.0 * (zRef.re * dzIm + zRef.im * dzRe) + (2.0 * dzRe * dzIm);
+    dzRe := nextDzRe;
+    dzIm := nextDzIm;
+
+    Inc(iter);
+
+    // If we just stepped past maxRef, initialize (dzRe, dzIm) to full Z_n for the 64-bit loop above
+    if iter > maxRef then
+    begin
+      zRef := PData.RefOrbit[maxRef];
+      // Re-compute full Z_{maxRef+1} cleanly from Z_{maxRef} + previous delta:
+      dzRe := fullRe;
+      dzIm := fullIm;
+      // Advance 1 step from fullRe/fullIm to match the Inc(iter) we just did
+      tmp := dzRe * dzRe - dzIm * dzIm + jcxVal;
+      dzIm := 2.0 * dzRe * dzIm + jcyVal;
+      dzRe := tmp;
+    end;
+  end;
+
+  Result := MaxIter;
+end;
+
 
 { 4-Wide Parallel Kernels }
 
@@ -1488,6 +1746,53 @@ const
     Result := (A.B = B.B) and (A.G = B.G) and (A.R = B.R);
   end;
 
+  function EvalDeepJuliaPoint(pxOffset, pyOffset, dz0Re, dz0Im: Double; const stepXQD, stepYQD: TQDouble; maxIter: Integer): Integer; inline;
+  var
+    zxQD, zyQD, zx2QD, zy2QD, chkXQD, chkYQD: TQDouble;
+    dx, dy: Double;
+    steps, periodLimit: Integer;
+  begin
+    if Form1.PerturbData.Active then
+    begin
+      Result := EvalJuliaPerturb(Form1.PerturbData, dz0Re, dz0Im, QDToDouble(fJInitParam.jcx), QDToDouble(fJInitParam.jcy), maxIter);
+      if Result >= 0 then
+        Exit;
+    end;
+
+    zxQD   := QDAdd(fJInitParam.MoveX, QDMulDouble(stepXQD, pxOffset));
+    zyQD   := QDAdd(fJInitParam.MoveY, QDMulDouble(stepYQD, pyOffset));
+    zx2QD  := QDSqr(zxQD);
+    zy2QD  := QDSqr(zyQD);
+    chkXQD := zxQD;
+    chkYQD := zyQD;
+    Result := 0;
+    steps  := 0;
+    periodLimit := 8;
+
+    while ((zx2QD.x0 + zy2QD.x0) < 4.0) and (Result < maxIter) do
+    begin
+      zyQD  := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), fJInitParam.jcy);
+      zxQD  := QDAdd(QDSub(zx2QD, zy2QD), fJInitParam.jcx);
+      zx2QD := QDSqr(zxQD);
+      zy2QD := QDSqr(zyQD);
+      Inc(Result);
+
+      dx := zxQD.x0 - chkXQD.x0;
+      dy := zyQD.x0 - chkYQD.x0;
+      if (dx * dx + dy * dy) < 1e-30 then
+        Exit(maxIter);
+
+      Inc(steps);
+      if steps >= periodLimit then
+      begin
+        steps := 0;
+        if periodLimit < 1024 then periodLimit := periodLimit shl 1;
+        chkXQD := zxQD;
+        chkYQD := zyQD;
+      end;
+    end;
+  end;
+
 var
   jzx, jzy, tmp        : Double;
   cx, cy               : Double;
@@ -1509,8 +1814,9 @@ var
   halfFiymax           : Double;
   zoomVal              : Double;
   stepXQD, stepYQD     : TQDouble;
-  jzxQD, jzyQD         : TQDouble;
-  zx2QD, zy2QD         : TQDouble;
+  stepXVal, stepYVal   : Double;
+  refOffX, refOffY     : Double;
+  dz0Re, dz0Im         : Double;
   useHighPrec          : Boolean;
   LUT                  : TBGRPalette;
 begin
@@ -1534,8 +1840,8 @@ begin
   invHalfZoomX := 2.0 / (0.5 * zoomVal * Self.Fixmax);
   invHalfZoomY := 2.0 / (0.5 * zoomVal * Self.Fiymax);
 
-  useHighPrec := (Abs(invHalfZoomX) < 1e-12) or (Abs(invHalfZoomY) < 1e-12) or
-                 (Abs(Self.jcx.x1) > 0.0) or (Abs(Self.jcy.x1) > 0.0);
+    useHighPrec := (Abs(invHalfZoomX) < 1e-13) or (Abs(invHalfZoomY) < 1e-13);
+
 
   LUT := BuildPaletteLUT(Self.jmaxiterations, Self.Pallette, Self.PhaseOffset);
   saveIter := (not Form1.Saving) and (Length(Form1.IterBuffer) = Self.Fixmax * Self.Fiymax);
@@ -1555,6 +1861,9 @@ begin
     moveXVal := QDToDouble(Self.moveX);
     moveYVal := QDToDouble(Self.moveY);
 
+    // =========================================================================
+    // PASS 1 (64-bit Double): Fast 1x base render
+    // =========================================================================
     for y := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
@@ -1588,6 +1897,9 @@ begin
         InterlockedIncrement(Form1.CompletedRows);
     end;
 
+    // =========================================================================
+    // PASS 2 (64-bit Adaptive SSAA): Supersample ONLY edge pixels
+    // =========================================================================
     if Self.SSAA then
     begin
       for y := Self.fmyiymin to Self.fmyiymax - 1 do
@@ -1647,35 +1959,38 @@ begin
   end
   else
   begin
-    stepXQD := QDDivDouble(QDFromDouble(4.0), zoomVal * Self.Fixmax);
-    stepYQD := QDDivDouble(QDFromDouble(4.0), zoomVal * Self.Fiymax);
+    stepXQD  := QDDivDouble(QDDivDouble(QDFromDouble(4.0), zoomVal), Self.Fixmax);
+    stepYQD  := QDDivDouble(QDDivDouble(QDFromDouble(4.0), zoomVal), Self.Fiymax);
+    stepXVal := QDToDouble(stepXQD);
+    stepYVal := QDToDouble(stepYQD);
+    if Form1.PerturbData.Active then
+    begin
+      refOffX := QDToDouble(QDSub(Self.moveX, Form1.PerturbData.RefC_Re));
+      refOffY := QDToDouble(QDSub(Self.moveY, Form1.PerturbData.RefC_Im));
+    end
+    else
+    begin
+      refOffX := 0.0;
+      refOffY := 0.0;
+    end;
 
+    // =========================================================================
+    // PASS 1 (Deep Zoom Julia): Perturbation + Series Approximation + Fallback
+    // =========================================================================
     for y := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
 
       rowPtr := Form1.RowPointers[y];
       rowOffset := y * Self.Fixmax;
+      dz0Im := (y - halfFiymax) * stepYVal + refOffY;
 
       for x := 0 to Self.Fixmax - 1 do
       begin
         if Self.fForceTerminate then Exit;
 
-        jzxQD := QDAdd(Self.moveX, QDMulDouble(stepXQD, x - halfFixmax));
-        jzyQD := QDAdd(Self.moveY, QDMulDouble(stepYQD, y - halfFiymax));
-        zx2QD := QDSqr(jzxQD);
-        zy2QD := QDSqr(jzyQD);
-        i := 0;
-
-        while ((zx2QD.x0 + zy2QD.x0) < 4.0) and (i < Self.jmaxiterations) do
-        begin
-          jzyQD := QDAdd(QDMulDouble(QDMul(jzxQD, jzyQD), 2.0), Self.jcy);
-          jzxQD := QDAdd(QDSub(zx2QD, zy2QD), Self.jcx);
-          zx2QD := QDSqr(jzxQD);
-          zy2QD := QDSqr(jzyQD);
-          Inc(i);
-        end;
-
+        dz0Re := (x - halfFixmax) * stepXVal + refOffX;
+        i := EvalDeepJuliaPoint(x - halfFixmax, y - halfFiymax, dz0Re, dz0Im, stepXQD, stepYQD, Self.jmaxiterations);
         rowPtr[x] := LUT[i];
         if saveIter then
           Form1.IterBuffer[rowOffset + x] := i;
@@ -1686,6 +2001,9 @@ begin
         InterlockedIncrement(Form1.CompletedRows);
     end;
 
+    // =========================================================================
+    // PASS 2 (Deep Zoom Julia Adaptive SSAA): Supersample ONLY edge pixels
+    // =========================================================================
     if Self.SSAA then
     begin
       for y := Self.fmyiymin to Self.fmyiymax - 1 do
@@ -1719,19 +2037,14 @@ begin
           sumR := 0; sumG := 0; sumB := 0;
           for subIdx := 0 to 3 do
           begin
-            jzxQD := QDAdd(Self.moveX, QDMulDouble(stepXQD, (x + SUB_OFFSETS[subIdx]) - halfFixmax));
-            jzyQD := QDAdd(Self.moveY, QDMulDouble(stepYQD, (y + SUB_OFFSETS_Y[subIdx]) - halfFiymax));
-            zx2QD := QDSqr(jzxQD);
-            zy2QD := QDSqr(jzyQD);
-            i := 0;
-            while ((zx2QD.x0 + zy2QD.x0) < 4.0) and (i < Self.jmaxiterations) do
-            begin
-              jzyQD := QDAdd(QDMulDouble(QDMul(jzxQD, jzyQD), 2.0), Self.jcy);
-              jzxQD := QDAdd(QDSub(zx2QD, zy2QD), Self.jcx);
-              zx2QD := QDSqr(jzxQD);
-              zy2QD := QDSqr(jzyQD);
-              Inc(i);
-            end;
+            dz0Re := ((x + SUB_OFFSETS[subIdx]) - halfFixmax) * stepXVal + refOffX;
+            dz0Im := ((y + SUB_OFFSETS_Y[subIdx]) - halfFiymax) * stepYVal + refOffY;
+
+            i := EvalDeepJuliaPoint(
+              (x + SUB_OFFSETS[subIdx]) - halfFixmax,
+              (y + SUB_OFFSETS_Y[subIdx]) - halfFiymax,
+              dz0Re, dz0Im, stepXQD, stepYQD, Self.jmaxiterations);
+
             sampleBGR := LUT[i];
             Inc(sumR, sampleBGR.R); Inc(sumG, sampleBGR.G); Inc(sumB, sampleBGR.B);
           end;
@@ -1751,6 +2064,7 @@ begin
   if not Self.fForceTerminate then
     Self.Synchronize(@ThreadFinished);
 end;
+
 
 { TForm1 }
 
@@ -2272,7 +2586,7 @@ end;
 procedure TForm1.JuliaImageMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 var
-  zoomVal, newZoomVal: Double;
+  scaleX, scaleY, zoomFactor: Double;
   stepXQD, stepYQD: TQDouble;
 begin
   if saving then exit;
@@ -2283,11 +2597,12 @@ begin
         begin
           if ((Abs(jx2 - jx1) > 10) and (Abs(jy2 - jy1) > 10)) then
           begin
-            zoomVal := QDToDouble(zoom);
-            if zoomVal = 0.0 then zoomVal := 1.0;
+            if QDToDouble(zoom) = 0.0 then
+              zoom := QDFromDouble(1.0);
 
-            stepXQD := QDDivDouble(QDFromDouble(4.0), zoomVal * ixmax);
-            stepYQD := QDDivDouble(QDFromDouble(4.0), zoomVal * iymax);
+            // Compute step size in full 256-bit TQDouble: (4.0 / zoom) / ixmax
+            stepXQD := QDDivDouble(QDDivDouble(QDFromDouble(4.0), QDToDouble(zoom)), ixmax);
+            stepYQD := QDDivDouble(QDDivDouble(QDFromDouble(4.0), QDToDouble(zoom)), iymax);
 
             re_left   := QDAdd(MoveX, QDMulDouble(stepXQD, Min(jx1, jx2) - ixmax * 0.5));
             im_top    := QDAdd(MoveY, QDMulDouble(stepYQD, Min(jy1, jy2) - iymax * 0.5));
@@ -2297,10 +2612,12 @@ begin
             MoveX := QDDivDouble(QDAdd(re_left, re_right), 2.0);
             MoveY := QDDivDouble(QDAdd(im_top, im_bottom), 2.0);
 
-            zoom_x := QDFromDouble(zoomVal * ixmax / Abs(jx2 - jx1));
-            zoom_y := QDFromDouble(zoomVal * iymax / Abs(jy2 - jy1));
-            newZoomVal := Min(QDToDouble(zoom_x), QDToDouble(zoom_y)) * 0.95;
-            zoom := QDFromDouble(newZoomVal);
+            scaleX := ixmax / Abs(jx2 - jx1);
+            scaleY := iymax / Abs(jy2 - jy1);
+            zoomFactor := Min(scaleX, scaleY) * 0.95;
+
+            // Multiply existing 256-bit zoom by zoomFactor (preserves full 212-bit precision!)
+            zoom := QDMulDouble(zoom, zoomFactor);
 
             UpdateInfo();
             BitBtn2Click(Nil);
@@ -2595,33 +2912,37 @@ begin
   end;
 
   case RadioGroup1.ItemIndex of
-    1:
-      begin
+  1:
+    begin
+      Label31.Caption := 'Rendering Julia set: 0%';
+      Form1.ProgressBar1.Max := targetH;
+      Form1.ProgressBar1.Position := 0;
+      for i := 0 to CPU - 1 do
+        JuliaProgress[i].Position := 0;
+
+      TimerSet := tsJulia;
+      JP.CPU := Form1.CPU;
+      JP.SaveZoom := Form1.ASaveZoom;
+      JP.jcx := Form1.jcx;
+      JP.jcy := Form1.jcy;
+      JP.zoom := Form1.zoom;
+      JP.MoveX := Form1.moveX;
+      JP.MoveY := Form1.moveY;
+      JP.jmaxiterations := StrToIntDef(Form1.Edit1.Text, 200);
+      JP.Pallette := Form1.Pallette;
+      JP.PhaseOffset := Form1.PaletteTrackBar.Position;
+      JP.SSAA := Form1.JSSAACheckBox1.Checked;
+      JP.Fixmax := targetW;
+      JP.Fiymax := targetH;
+
+      if (targetW > 0) and (Abs(4.0 / (QDToDouble(Form1.zoom) * targetW)) < 1e-13) then
+        BuildJuliaPerturbationData(Form1.moveX, Form1.moveY, Form1.jcx, Form1.jcy, QDToDouble(Form1.zoom), JP.jmaxiterations, PerturbData)
+      else
         PerturbData.Active := False;
-        Label31.Caption := 'Rendering Julia set: 0%';
-        Form1.ProgressBar1.Max := targetH;
-        Form1.ProgressBar1.Position := 0;
-        for i := 0 to CPU - 1 do
-          JuliaProgress[i].Position := 0;
 
-        TimerSet := tsJulia;
-        JP.CPU := Form1.CPU;
-        JP.SaveZoom := Form1.ASaveZoom;
-        JP.jcx := Form1.jcx;
-        JP.jcy := Form1.jcy;
-        JP.zoom := Form1.zoom;
-        JP.MoveX := Form1.moveX;
-        JP.MoveY := Form1.moveY;
-        JP.jmaxiterations := StrToIntDef(Form1.Edit1.Text, 200);
-        JP.Pallette := Form1.Pallette;
-        JP.PhaseOffset := Form1.PaletteTrackBar.Position;
-        JP.SSAA := Form1.JSSAACheckBox1.Checked;
-        JP.Fixmax := targetW;
-        JP.Fiymax := targetH;
-
-        for i := Low(JThreads) to High(JThreads) do
-          JThreads[i] := TMyJuliaThread.Create(False, i, JP);
-      end;
+      for i := Low(JThreads) to High(JThreads) do
+        JThreads[i] := TMyJuliaThread.Create(False, i, JP);
+    end;
     0:
       begin
         MandelbrotDrawed := True;
