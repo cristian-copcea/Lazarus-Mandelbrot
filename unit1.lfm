@@ -1775,7 +1775,6 @@ object Form1: TForm1
             ParentShowHint = False
             ShowHint = True
             TabOrder = 0
-            OnChange = MSSAACheckBoxChange
           end
         end
         object Panel10: TPanel
@@ -2188,7 +2187,6 @@ object Form1: TForm1
             ParentShowHint = False
             ShowHint = True
             TabOrder = 0
-            OnChange = MSSAACheckBoxChange
           end
         end
         object Panel13: TPanel

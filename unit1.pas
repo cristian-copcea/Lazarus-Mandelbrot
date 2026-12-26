@@ -6,26 +6,12 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, Buttons,
-  StdCtrls, ComCtrls, LCLIntf, LCLType, ActnList, Menus, Math, Types, unit2 {$IFDEF UNIX},initc,ctypes {$ENDIF};
+  StdCtrls, ComCtrls, LCLIntf, LCLType, ActnList, Menus, Math, Types, unit2
+  {$IFDEF UNIX}, initc, ctypes {$ENDIF};
 
 type
-  // 128-bit Double-Double (~31-32 decimal digits of precision)
-  TDDouble = record
-    hi, lo: Double;
-  end;
-   TComplexD = record
-    re, im: Double;
-  end;
-  TDouble4 = array[0..3] of Double;
-  TInt4    = array[0..3] of Integer;
-  TPerturbData = record
-    Active: Boolean;
-    RefC_Re, RefC_Im: TDDouble;
-    RefOrbit: array of TComplexD; // Z_n = (X_n, Y_n) in hardware Double
-    RefMag2: array of Double;     // |Z_n|^2 for fast Pauldelbrot glitch detection
-    MaxRefIter: Integer;          // Number of valid steps in RefOrbit
-    SkipIter: Integer;            // Iterations skipped via Series Approximation
-    SkipA, SkipB, SkipC: TComplexD; // Taylor series coefficients at SkipIter
+  TQDouble = record
+    x0, x1, x2, x3: Double;
   end;
 
   TBGR = packed record
@@ -34,37 +20,49 @@ type
   PBGR = ^TBGR;
   TBGRPalette = array of TBGR;
 
-  // composite data used to initialize Mandelbrot threads
+  TComplexD = record
+    re, im: Double;
+  end;
+
+  TPerturbData = record
+    Active: Boolean;
+    RefC_Re, RefC_Im: TQDouble;
+    RefOrbit: array of TComplexD;
+    RefMag2: array of Double;
+    MaxRefIter: Integer;
+    SkipIter: Integer;
+    SkipA, SkipB, SkipC: TComplexD;
+  end;
+
   TMInitParam = record
-    CPU:           integer;    // thread number
-    Fcxmin:        TDDouble;   // c values to plot
-    Fcxmax:        TDDouble;
-    Fcymin:        TDDouble;
-    Fcymax:        TDDouble;
-    Fixmax:        int64;      // pixels to plot on X axis
-    Fiymax:        int64;      // pixels to plot on Y axis
-    SaveZoom:      integer;    // zoom multiplier when saving an image
-    Pallette:      integer;    // color palette
-    MaxIterations: integer;    // max iterations for divergence
-    SSAA:          Boolean;    // 2x2 Supersampling Anti-Aliasing
+    CPU:           integer;
+    Fcxmin:        TQDouble;
+    Fcxmax:        TQDouble;
+    Fcymin:        TQDouble;
+    Fcymax:        TQDouble;
+    Fixmax:        int64;
+    Fiymax:        int64;
+    SaveZoom:      integer;
+    Pallette:      integer;
+    MaxIterations: integer;
+    SSAA:          Boolean;
   end;
 
   TJInitParam = record
-    CPU:            integer;   // thread number
-    SaveZoom:       integer;   // zoom multiplier when saving an image
-    Fixmax:         int64;     // pixels to plot on X axis
-    Fiymax:         int64;     // pixels to plot on Y axis
-    jcx:            TDDouble;  // c value to plot for
-    jcy:            TDDouble;
-    zoom:           TDDouble;  // computed zoom to display a detail
-    MoveX:          TDDouble;  // computed DX and DY to display a detail
-    MoveY:          TDDouble;
-    jmaxiterations: integer;   // max iterations for divergence
-    Pallette:       integer;   // color palette
-    SSAA:           Boolean;   // 2x2 Adaptive Supersampling Anti-Aliasing
+    CPU:            integer;
+    SaveZoom:       integer;
+    Fixmax:         int64;
+    Fiymax:         int64;
+    jcx:            TQDouble;
+    jcy:            TQDouble;
+    zoom:           TQDouble;
+    MoveX:          TQDouble;
+    MoveY:          TQDouble;
+    jmaxiterations: integer;
+    Pallette:       integer;
+    SSAA:           Boolean;
   end;
-
-   { TMyMandelbrotThread }
+  { TMyMandelbrotThread }
 
   TMyMandelbrotThread = class(TThread)
     procedure DoMandelBrot;
@@ -81,10 +79,10 @@ type
     constructor Create(CreateSuspended: boolean; ParamThreadNumber: integer; MInitRecord: TMInitParam);
     procedure InitTerminate;
     property CPU:             integer  read fMInitParam.CPU           write fMInitParam.CPU;
-    property Fcxmin:          TDDouble read fMInitParam.Fcxmin        write fMInitParam.Fcxmin;
-    property Fcxmax:          TDDouble read fMInitParam.Fcxmax        write fMInitParam.Fcxmax;
-    property Fcymin:          TDDouble read fMInitParam.Fcymin        write fMInitParam.Fcymin;
-    property Fcymax:          TDDouble read fMInitParam.Fcymax        write fMInitParam.Fcymax;
+    property Fcxmin:          TQDouble read fMInitParam.Fcxmin        write fMInitParam.Fcxmin;
+    property Fcxmax:          TQDouble read fMInitParam.Fcxmax        write fMInitParam.Fcxmax;
+    property Fcymin:          TQDouble read fMInitParam.Fcymin        write fMInitParam.Fcymin;
+    property Fcymax:          TQDouble read fMInitParam.Fcymax        write fMInitParam.Fcymax;
     property Fixmax:          int64    read fMInitParam.Fixmax        write fMInitParam.Fixmax;
     property Fiymax:          int64    read fMInitParam.Fiymax        write fMInitParam.Fiymax;
     property MaxIterations:   integer  read fMInitParam.MaxIterations write fMInitParam.MaxIterations;
@@ -116,11 +114,11 @@ type
     property SaveZoom:        integer  read fJInitParam.SaveZoom       write fJInitParam.SaveZoom;
     property Fixmax:          int64    read fJInitParam.Fixmax         write fJInitParam.Fixmax;
     property Fiymax:          int64    read fJInitParam.Fiymax         write fJInitParam.Fiymax;
-    property jcx:             TDDouble read fJInitParam.jcx            write fJInitParam.jcx;
-    property jcy:             TDDouble read fJInitParam.jcy            write fJInitParam.jcy;
-    property zoom:            TDDouble read fJInitParam.zoom           write fJInitParam.zoom;
-    property MoveX:           TDDouble read fJInitParam.MoveX          write fJInitParam.MoveX;
-    property MoveY:           TDDouble read fJInitParam.MoveY          write fJInitParam.MoveY;
+    property jcx:             TQDouble read fJInitParam.jcx            write fJInitParam.jcx;
+    property jcy:             TQDouble read fJInitParam.jcy            write fJInitParam.jcy;
+    property zoom:            TQDouble read fJInitParam.zoom           write fJInitParam.zoom;
+    property MoveX:           TQDouble read fJInitParam.MoveX          write fJInitParam.MoveX;
+    property MoveY:           TQDouble read fJInitParam.MoveY          write fJInitParam.MoveY;
     property jmaxiterations:  integer  read fJInitParam.jmaxiterations write fJInitParam.jmaxiterations;
     property Pallette:        integer  read fJInitParam.Pallette       write fJInitParam.Pallette;
     property SSAA:            Boolean  read fJInitParam.SSAA           write fJInitParam.SSAA;
@@ -128,7 +126,6 @@ type
     property ForceTerminate:  boolean  read fForceTerminate            write fForceTerminate;
     property ProgressPercent: integer  read fProgressPercent;
   end;
-
   { TForm1 }
 
   TForm1 = class(TForm)
@@ -199,10 +196,8 @@ type
     SpeedButton2: TSpeedButton;
     Timer1: TTimer;
     UpDown1: TUpDown;
-
     procedure BitBtn2Click(Sender: TObject);
     procedure BitBtn3Click(Sender: TObject);
-    procedure MSSAACheckBoxChange(Sender: TObject);
     procedure Edit1Change(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
     procedure FormCreate(Sender: TObject);
@@ -212,7 +207,6 @@ type
     procedure MandelbrotImageMouseUp(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
     procedure MandelbrotImageResize(Sender: TObject);
-
     procedure JuliaImageMouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
     procedure JuliaImageMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
@@ -227,58 +221,52 @@ type
     procedure Timer1Timer(Sender: TObject);
     procedure UpDown1ChangingEx(Sender: TObject; var AllowChange: Boolean;
       NewValue: SmallInt; Direction: TUpDownDirection);
-
   private
-    CPU: integer;                      // number of CPUs in the system
-    MouseDownFromMandelbrot: boolean;  // tracks right-click switch from Mandelbrot to Julia
-    MandelbrotDrawed: boolean;         // Mandelbrot was rendered prior to render Julia
-    Saving: boolean;                   // the software is saving an image
-    ASaveZoom: integer;                // zoom used for the saved image
-    ThreadsDone: boolean;              // all threads terminated their job
-    TimerSet: (tsJulia, tsMandelbrot); // needed to properly write the time elapsed for MSSAACheckBox or J
+    CPU: integer;
+    MouseDownFromMandelbrot: boolean;
+    MandelbrotDrawed: boolean;
+    Saving: boolean;
+    ASaveZoom: integer;
+    ThreadsDone: boolean;
+    TimerSet: (tsJulia, tsMandelbrot);
     VisibleControlPanel: boolean;
 
-    // Mandelbrot specific variables
-    x1, x2, y1, y2: integer;                           // viewport coordinates
-    cxmin, cxmax, cymin, cymax: TDDouble;              // c range to plot
-    acxmin, acxmax, acymin, acymax: TDDouble;          // c range to inform about
-    cxminabs, cxmaxabs, cyminabs, cymaxabs: TDDouble;  // absolute c coordinates
-    ixmax, iymax: int64;                               // max viewport coordinates
-    MandelProgress: array of TProgressBar;             // Mandelbrot render progress
-    MThreads: array of TMyMandelbrotThread;            // threads used to render Mandelbrot
-    Mzoom: extended;                                   // Mandelbrot image zoom
-    StartTime, StopTime: TDateTime;                    // time elapsed on rendering
+    x1, x2, y1, y2: integer;
+    cxmin, cxmax, cymin, cymax: TQDouble;
+    acxmin, acxmax, acymin, acymax: TQDouble;
+    cxminabs, cxmaxabs, cyminabs, cymaxabs: TQDouble;
+    ixmax, iymax: int64;
+    MandelProgress: array of TProgressBar;
+    MThreads: array of TMyMandelbrotThread;
+    Mzoom: extended;
+    StartTime, StopTime: TDateTime;
 
-    // Julia specific variables
-    zoom: TDDouble;                                    // zoom for Julia detail
-    moveX, moveY: TDDouble;                            // displacement for Julia detail
-    jcx, jcy: TDDouble;                                // c for which Julia is rendered
-    jx1, jx2, jy1, jy2: integer;                       // Julia viewport coordinates
-    JuliaProgress: array of TProgressBar;              // Julia render progress
-    JuliaSync: boolean;                                // Julia set is synced with Mandelbrot
-    JThreads: array of TMyJuliaThread;                 // threads used to render Julia
-    re_left, im_top: TDDouble;                         // temp values used to compute viewport coordinates
-    re_right, im_bottom: TDDouble;
-    zoom_x, zoom_y: TDDouble;
+    zoom: TQDouble;
+    moveX, moveY: TQDouble;
+    jcx, jcy: TQDouble;
+    jx1, jx2, jy1, jy2: integer;
+    JuliaProgress: array of TProgressBar;
+    JuliaSync: boolean;
+    JThreads: array of TMyJuliaThread;
+    re_left, im_top: TQDouble;
+    re_right, im_bottom: TQDouble;
+    zoom_x, zoom_y: TQDouble;
     Pallette: integer;
-    // Shared target buffer & completion tracking
-    CompletedRows: integer;            // atomic count of finished rows for smooth progress
-    ActiveRenderThreads: integer;      // atomic count of threads still running
-    RenderBitmap: TBitmap;             // single shared pf24bit buffer
-    RowPointers: array of PBGR;        // pre-resolved ScanLine pointers (100% thread-safe)
-    PerturbData: TPerturbData;         // reference orbit + series approximation for deep zooms
+
+    CompletedRows: integer;
+    ActiveRenderThreads: integer;
+    RenderBitmap: TBitmap;
+    RowPointers: array of PBGR;
+    PerturbData: TPerturbData;
 
     procedure UpdateInfo();
-    procedure UpdateInfoNonCommitted(const acx1, acx2, acy1, acy2: TDDouble);
+    procedure UpdateInfoNonCommitted(const acx1, acx2, acy1, acy2: TQDouble);
     procedure UpdateDefaultParameters();
-    //procedure UpdateMandelbrotImage(ABitmap: TBitmap; Amyixmin, Amyixmax, Amyiymax: integer);
-    //procedure UpdateJuliaImage(ABitmap: TBitmap; Amyixmin, Amyixmax, Amyiymax: integer);
     procedure OnRenderThreadDone;
     procedure CleanupThreads;
     procedure DisableAllControls;
     procedure EnableAllControls;
   public
-
   end;
 
 var
@@ -287,18 +275,7 @@ var
 implementation
 
 {$R *.lfm}
-{ TDDouble 128-bit Double-Double Arithmetic }
-
-function DDFromDouble(a: Double): TDDouble; inline;
-begin
-  Result.hi := a;
-  Result.lo := 0.0;
-end;
-
-function DDToDouble(const a: TDDouble): Double; inline;
-begin
-  Result := a.hi + a.lo;
-end;
+{ Error-Free Floating-Point Primitives }
 
 function QuickTwoSum(a, b: Double; out err: Double): Double; inline;
 begin
@@ -336,78 +313,324 @@ begin
   err := ((ahi * bhi - Result) + ahi * blo + alo * bhi) + alo * blo;
 end;
 
-function DDAdd(const a, b: TDDouble): TDDouble; inline;
-var
-  s1, s2, t1, t2: Double;
+{ 256-Bit Quad-Double (TQDouble) Arithmetic }
+
+function QDFromDouble(a: Double): TQDouble; inline;
 begin
-  s1 := TwoSum(a.hi, b.hi, s2);
-  t1 := TwoSum(a.lo, b.lo, t2);
-  s2 := s2 + t1;
-  s1 := QuickTwoSum(s1, s2, s2);
-  s2 := s2 + t2;
-  Result.hi := QuickTwoSum(s1, s2, Result.lo);
+  Result.x0 := a;
+  Result.x1 := 0.0;
+  Result.x2 := 0.0;
+  Result.x3 := 0.0;
 end;
 
-function DDSub(const a, b: TDDouble): TDDouble; inline;
-var
-  nb: TDDouble;
+function QDToDouble(const a: TQDouble): Double; inline;
 begin
-  nb.hi := -b.hi;
-  nb.lo := -b.lo;
-  Result := DDAdd(a, nb);
+  Result := a.x0 + a.x1 + a.x2 + a.x3;
 end;
 
-function DDMul(const a, b: TDDouble): TDDouble; inline;
-var
-  p1, p2: Double;
+function QDToFullString(const a: TQDouble): string;
 begin
-  p1 := TwoProd(a.hi, b.hi, p2);
-  p2 := p2 + (a.hi * b.lo + a.lo * b.hi);
-  Result.hi := QuickTwoSum(p1, p2, Result.lo);
+  Result := FloatToStrF(a.x0, ffNumber, 2, 16) +
+            ' (x1=' + FloatToStrF(a.x1, ffExponent, 3, 2) +
+            ', x2=' + FloatToStrF(a.x2, ffExponent, 3, 2) + ')';
 end;
 
-function DDSqr(const a: TDDouble): TDDouble; inline;
+procedure QDRenorm(var c0, c1, c2, c3, c4: Double); inline;
 var
-  p1, p2: Double;
+  s0, s1, s2, s3: Double;
 begin
-  p1 := TwoProd(a.hi, a.hi, p2);
-  p2 := p2 + 2.0 * a.hi * a.lo;
-  Result.hi := QuickTwoSum(p1, p2, Result.lo);
+  s0 := QuickTwoSum(c3, c4, c4);
+  s0 := QuickTwoSum(c2, s0, c3);
+  s0 := QuickTwoSum(c1, s0, c2);
+  c0 := QuickTwoSum(c0, s0, c1);
+
+  s0 := c0;
+  s1 := c1;
+  s2 := 0.0;
+  s3 := 0.0;
+
+  s0 := QuickTwoSum(s0, s1, s1);
+  if s1 <> 0.0 then
+  begin
+    s1 := QuickTwoSum(s1, c2, s2);
+    if s2 <> 0.0 then
+    begin
+      s2 := QuickTwoSum(s2, c3, s3);
+      if s3 <> 0.0 then
+        s3 := s3 + c4
+      else
+        s2 := QuickTwoSum(s2, c4, s3);
+    end
+    else
+    begin
+      s1 := QuickTwoSum(s1, c3, s2);
+      if s2 <> 0.0 then
+        s2 := QuickTwoSum(s2, c4, s3)
+      else
+        s1 := QuickTwoSum(s1, c4, s2);
+    end;
+  end
+  else
+  begin
+    s0 := QuickTwoSum(s0, c2, s1);
+    if s1 <> 0.0 then
+    begin
+      s1 := QuickTwoSum(s1, c3, s2);
+      if s2 <> 0.0 then
+        s2 := QuickTwoSum(s2, c4, s3)
+      else
+        s1 := QuickTwoSum(s1, c4, s2);
+    end
+    else
+    begin
+      s0 := QuickTwoSum(s0, c3, s1);
+      if s1 <> 0.0 then
+        s1 := QuickTwoSum(s1, c4, s2)
+      else
+        s0 := QuickTwoSum(s0, c4, s1);
+    end;
+  end;
+
+  c0 := s0;
+  c1 := s1;
+  c2 := s2;
+  c3 := s3;
 end;
 
-function DDMulDouble(const a: TDDouble; b: Double): TDDouble; inline;
+function QDAdd(const a, b: TQDouble): TQDouble;
 var
-  p1, p2: Double;
+  s0, s1, s2, s3: Double;
+  t0, t1, t2, t3: Double;
+  u0, u1: Double;
 begin
-  p1 := TwoProd(a.hi, b, p2);
-  p2 := p2 + a.lo * b;
-  Result.hi := QuickTwoSum(p1, p2, Result.lo);
+  s0 := TwoSum(a.x0, b.x0, t0);
+  s1 := TwoSum(a.x1, b.x1, t1);
+  s2 := TwoSum(a.x2, b.x2, t2);
+  s3 := TwoSum(a.x3, b.x3, t3);
+
+  // Add carry t0 into s1
+  s1 := TwoSum(s1, t0, t0);
+
+  // Three-sum reduction for (s2, t1, t0) -> (s2, u0, u1)
+  u0 := TwoSum(t1, t0, u1);
+  s2 := TwoSum(s2, u0, t0);
+  t0 := t0 + u1;
+
+  // Fold remaining errors into s3 and renormalize
+  s3 := s3 + t2 + t0 + t3;
+  t0 := 0.0;
+  QDRenorm(s0, s1, s2, s3, t0);
+
+  Result.x0 := s0;
+  Result.x1 := s1;
+  Result.x2 := s2;
+  Result.x3 := s3;
 end;
 
-function DDDivDouble(const a: TDDouble; b: Double): TDDouble; inline;
-var
-  q1, q2, p1, p2, s, e: Double;
+function QDNeg(const a: TQDouble): TQDouble; inline;
 begin
-  q1 := a.hi / b;
-  p1 := TwoProd(q1, b, p2);
-  s := TwoSum(a.hi, -p1, e);
-  e := e + a.lo - p2;
-  q2 := (s + e) / b;
-  Result.hi := QuickTwoSum(q1, q2, Result.lo);
+  Result.x0 := -a.x0;
+  Result.x1 := -a.x1;
+  Result.x2 := -a.x2;
+  Result.x3 := -a.x3;
 end;
 
-function DDInterp(const minVal, maxVal: TDDouble; pixel, totalPixels: Int64): TDDouble; inline;
+function QDSub(const a, b: TQDouble): TQDouble; inline;
+begin
+  Result := QDAdd(a, QDNeg(b));
+end;
+
+function QDMulDouble(const a: TQDouble; b: Double): TQDouble;
+var
+  p0, p1, p2, p3: Double;
+  q0, q1, q2: Double;
+  s0, s1, s2, s3, s4: Double;
+begin
+  p0 := TwoProd(a.x0, b, q0);
+  p1 := TwoProd(a.x1, b, q1);
+  p2 := TwoProd(a.x2, b, q2);
+  p3 := a.x3 * b;
+
+  s0 := p0;
+  s1 := TwoSum(p1, q0, q0);
+  s2 := TwoSum(p2, q1, q1);
+  s2 := TwoSum(s2, q0, q0);
+  s3 := p3 + q2 + q1 + q0;
+  s4 := 0.0;
+
+  QDRenorm(s0, s1, s2, s3, s4);
+  Result.x0 := s0;
+  Result.x1 := s1;
+  Result.x2 := s2;
+  Result.x3 := s3;
+end;
+
+function QDMul(const a, b: TQDouble): TQDouble;
+var
+  p0, p1, p2, p3, p4, p5: Double;
+  q0, q1, q2, q3, q4, q5: Double;
+  t0, t1, s0, s1, s2, s3, s4: Double;
+begin
+  p0 := TwoProd(a.x0, b.x0, q0);
+
+  p1 := TwoProd(a.x0, b.x1, q1);
+  p2 := TwoProd(a.x1, b.x0, q2);
+
+  p3 := TwoProd(a.x0, b.x2, q3);
+  p4 := TwoProd(a.x1, b.x1, q4);
+  p5 := TwoProd(a.x2, b.x0, q5);
+
+  s1 := TwoSum(p1, p2, t0);
+  s1 := TwoSum(s1, q0, t1);
+
+  s2 := TwoSum(p3, p4, q0);
+  s2 := TwoSum(s2, p5, p1);
+  s2 := TwoSum(s2, q1, p2);
+  s2 := TwoSum(s2, q2, p3);
+  s2 := TwoSum(s2, t0, p4);
+  s2 := TwoSum(s2, t1, p5);
+
+  s3 := a.x0 * b.x3 + a.x1 * b.x2 + a.x2 * b.x1 + a.x3 * b.x0 +
+        q3 + q4 + q5 + q0 + p1 + p2 + p3 + p4 + p5;
+
+  s0 := p0;
+  s4 := 0.0;
+  QDRenorm(s0, s1, s2, s3, s4);
+  Result.x0 := s0;
+  Result.x1 := s1;
+  Result.x2 := s2;
+  Result.x3 := s3;
+end;
+
+function QDSqr(const a: TQDouble): TQDouble;
+var
+  p0, p1, p2, p3, p4: Double;
+  q0, q1, q2, q3: Double;
+  s0, s1, s2, s3, s4: Double;
+begin
+  p0 := TwoProd(a.x0, a.x0, q0);
+  p1 := TwoProd(2.0 * a.x0, a.x1, q1);
+  p2 := TwoProd(2.0 * a.x0, a.x2, q2);
+  p3 := TwoProd(a.x1, a.x1, q3);
+
+  s1 := TwoSum(p1, q0, p4);
+
+  s2 := TwoSum(p2, p3, q0);
+  s2 := TwoSum(s2, q1, p1);
+  s2 := TwoSum(s2, p4, p2);
+
+  s3 := 2.0 * a.x0 * a.x3 + 2.0 * a.x1 * a.x2 + q2 + q3 + q0 + p1 + p2;
+
+  s0 := p0;
+  s4 := 0.0;
+  QDRenorm(s0, s1, s2, s3, s4);
+  Result.x0 := s0;
+  Result.x1 := s1;
+  Result.x2 := s2;
+  Result.x3 := s3;
+end;
+
+function QDDivDouble(const a: TQDouble; b: Double): TQDouble;
+var
+  q0, q1, q2, q3, q4: Double;
+  r: TQDouble;
+begin
+  q0 := a.x0 / b;
+  r := QDSub(a, QDMulDouble(QDFromDouble(q0), b));
+
+  q1 := r.x0 / b;
+  r := QDSub(r, QDMulDouble(QDFromDouble(q1), b));
+
+  q2 := r.x0 / b;
+  r := QDSub(r, QDMulDouble(QDFromDouble(q2), b));
+
+  q3 := r.x0 / b;
+  q4 := 0.0;
+
+  QDRenorm(q0, q1, q2, q3, q4);
+  Result.x0 := q0;
+  Result.x1 := q1;
+  Result.x2 := q2;
+  Result.x3 := q3;
+end;
+
+function QDInterp(const minVal, maxVal: TQDouble; pixel, totalPixels: Int64): TQDouble; inline;
 begin
   if totalPixels <= 0 then
     Result := minVal
   else
-    Result := DDAdd(minVal, DDDivDouble(DDMulDouble(DDSub(maxVal, minVal), pixel), totalPixels));
+    Result := QDAdd(minVal, QDDivDouble(QDMulDouble(QDSub(maxVal, minVal), pixel), totalPixels));
+end;
+{ Palette Lookup Table Builder }
+
+function BuildPaletteLUT(MaxIter, PaletteIndex: Integer): TBGRPalette;
+var
+  k: Integer;
+  t, angle: Double;
+  r, g, b: Byte;
+begin
+  if MaxIter < 1 then MaxIter := 1;
+  SetLength(Result, MaxIter + 1);
+
+  for k := 0 to MaxIter - 1 do
+  begin
+    t := (k mod 256) / 255.0;
+    angle := 2.0 * Pi * (k / 64.0);
+
+    case PaletteIndex of
+      1:
+        begin
+          r := Round(127.5 * (1.0 + Cos(angle + 3.0)));
+          g := Round(127.5 * (1.0 + Cos(angle + 1.5)));
+          b := Round(127.5 * (1.0 + Cos(angle + 0.0)));
+        end;
+      2:
+        begin
+          t := (k mod 128) / 127.0;
+          if t < 0.33 then
+          begin
+            r := Round(255 * (t / 0.33));
+            g := 0;
+            b := Round(60 * (t / 0.33));
+          end
+          else if t < 0.66 then
+          begin
+            r := 255;
+            g := Round(210 * ((t - 0.33) / 0.33));
+            b := 0;
+          end
+          else
+          begin
+            r := 255;
+            g := 210 + Round(45 * ((t - 0.66) / 0.34));
+            b := Round(255 * ((t - 0.66) / 0.34));
+          end;
+        end;
+      3:
+        begin
+          r := Round(127.5 * (1.0 + Sin(angle + 4.2)));
+          g := Round(127.5 * (1.0 + Sin(angle + 0.5)));
+          b := Round(127.5 * (1.0 + Sin(angle + 2.4)));
+        end;
+      else
+        begin
+          r := Round(255.0 * t);
+          g := r;
+          b := r;
+        end;
+    end;
+
+    Result[k].R := r;
+    Result[k].G := g;
+    Result[k].B := b;
+  end;
+
+  Result[MaxIter].R := 0;
+  Result[MaxIter].G := 0;
+  Result[MaxIter].B := 0;
 end;
 
-function DDToFullString(const a: TDDouble): string;
-begin
-  Result := FloatToStrF(a.hi, ffNumber, 2, 16) + ' (lo=' + FloatToStrF(a.lo, ffExponent, 4, 2) + ')';
-end;
+{ Perturbation Theory + Series Approximation (256-Bit Reference Orbit) }
 
 function CMul(const a, b: TComplexD): TComplexD; inline;
 begin
@@ -426,13 +649,12 @@ begin
   Result := a.re * a.re + a.im * a.im;
 end;
 
-// Computes the 128-bit center reference orbit + 3-term Series Approximation once per frame
 procedure BuildMandelbrotPerturbationData(
-  const cxmin, cxmax, cymin, cymax: TDDouble;
+  const cxmin, cxmax, cymin, cymax: TQDouble;
   MaxIter: Integer;
   out PData: TPerturbData);
 var
-  zxDD, zyDD, zx2DD, zy2DD: TDDouble;
+  zxQD, zyQD, zx2QD, zy2QD: TQDouble;
   zCur, twoZ, A, B, C, nextA, nextB, nextC, A2, AB: TComplexD;
   halfW, halfH, maxDeltaR, maxDeltaR2, maxDeltaR3: Double;
   magA, magC: Double;
@@ -440,12 +662,11 @@ var
   seriesValid: Boolean;
 begin
   PData.Active := True;
-  PData.RefC_Re := DDDivDouble(DDAdd(cxmin, cxmax), 2.0);
-  PData.RefC_Im := DDDivDouble(DDAdd(cymin, cymax), 2.0);
+  PData.RefC_Re := QDDivDouble(QDAdd(cxmin, cxmax), 2.0);
+  PData.RefC_Im := QDDivDouble(QDAdd(cymin, cymax), 2.0);
 
-  // Maximum corner delta radius from screen center
-  halfW := Abs(DDToDouble(DDSub(cxmax, cxmin))) * 0.5;
-  halfH := Abs(DDToDouble(DDSub(cymax, cymin))) * 0.5;
+  halfW := Abs(QDToDouble(QDSub(cxmax, cxmin))) * 0.5;
+  halfH := Abs(QDToDouble(QDSub(cymax, cymin))) * 0.5;
   maxDeltaR := Sqrt(halfW * halfW + halfH * halfH);
   maxDeltaR2 := maxDeltaR * maxDeltaR;
   maxDeltaR3 := maxDeltaR2 * maxDeltaR;
@@ -453,10 +674,10 @@ begin
   SetLength(PData.RefOrbit, MaxIter + 1);
   SetLength(PData.RefMag2, MaxIter + 1);
 
-  zxDD  := DDFromDouble(0.0);
-  zyDD  := DDFromDouble(0.0);
-  zx2DD := DDFromDouble(0.0);
-  zy2DD := DDFromDouble(0.0);
+  zxQD  := QDFromDouble(0.0);
+  zyQD  := QDFromDouble(0.0);
+  zx2QD := QDFromDouble(0.0);
+  zy2QD := QDFromDouble(0.0);
 
   A.re := 0.0; A.im := 0.0;
   B.re := 0.0; B.im := 0.0;
@@ -469,28 +690,24 @@ begin
   seriesValid := True;
 
   n := 0;
-  while (n < MaxIter) and ((zx2DD.hi + zy2DD.hi) < 256.0) do
+  while (n < MaxIter) and ((zx2QD.x0 + zy2QD.x0) < 256.0) do
   begin
-    zCur.re := DDToDouble(zxDD);
-    zCur.im := DDToDouble(zyDD);
+    zCur.re := QDToDouble(zxQD);
+    zCur.im := QDToDouble(zyQD);
     PData.RefOrbit[n] := zCur;
     PData.RefMag2[n]  := zCur.re * zCur.re + zCur.im * zCur.im;
 
-    // Advance 3-term Series Approximation coefficients while truncation error < 1e-3
     if seriesValid and (n < MaxIter - 2) then
     begin
       twoZ.re := 2.0 * zCur.re;
       twoZ.im := 2.0 * zCur.im;
 
-      // A_{n+1} = 2 * Z_n * A_n + 1
       nextA := CMul(twoZ, A);
       nextA.re := nextA.re + 1.0;
 
-      // B_{n+1} = 2 * Z_n * B_n + A_n^2
       A2 := CMul(A, A);
       nextB := CAdd(CMul(twoZ, B), A2);
 
-      // C_{n+1} = 2 * Z_n * C_n + 2 * A_n * B_n
       AB := CMul(A, B);
       AB.re := 2.0 * AB.re;
       AB.im := 2.0 * AB.im;
@@ -498,17 +715,23 @@ begin
 
       if n >= 4 then
       begin
-        magA := Sqrt(CMag2(nextA)) * maxDeltaR;
-        magC := Sqrt(CMag2(nextC)) * maxDeltaR3;
-        if (magA > 0.0) and (magC < magA * 1e-3) and (magA < 1.0) then
+        if (Abs(nextC.re) < 1e150) and (Abs(nextC.im) < 1e150) and
+           (Abs(nextB.re) < 1e150) and (Abs(nextB.im) < 1e150) then
         begin
-          A := nextA;
-          B := nextB;
-          C := nextC;
-          PData.SkipIter := n + 1;
-          PData.SkipA := A;
-          PData.SkipB := B;
-          PData.SkipC := C;
+          magA := Sqrt(CMag2(nextA)) * maxDeltaR;
+          magC := Sqrt(CMag2(nextC)) * maxDeltaR3;
+          if (magA > 0.0) and (magC < magA * 1e-4) and (magA < 0.1) then
+          begin
+            A := nextA;
+            B := nextB;
+            C := nextC;
+            PData.SkipIter := n + 1;
+            PData.SkipA := A;
+            PData.SkipB := B;
+            PData.SkipC := C;
+          end
+          else
+            seriesValid := False;
         end
         else
           seriesValid := False;
@@ -521,23 +744,21 @@ begin
       end;
     end;
 
-    // Advance 128-bit reference orbit: Z_{n+1} = Z_n^2 + C_0
-    zyDD  := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), PData.RefC_Im);
-    zxDD  := DDAdd(DDSub(zx2DD, zy2DD), PData.RefC_Re);
-    zx2DD := DDSqr(zxDD);
-    zy2DD := DDSqr(zyDD);
+    zyQD  := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), PData.RefC_Im);
+    zxQD  := QDAdd(QDSub(zx2QD, zy2QD), PData.RefC_Re);
+    zx2QD := QDSqr(zxQD);
+    zy2QD := QDSqr(zyQD);
     Inc(n);
   end;
 
-  zCur.re := DDToDouble(zxDD);
-  zCur.im := DDToDouble(zyDD);
+  zCur.re := QDToDouble(zxQD);
+  zCur.im := QDToDouble(zyQD);
   PData.RefOrbit[n] := zCur;
   PData.RefMag2[n]  := zCur.re * zCur.re + zCur.im * zCur.im;
   PData.MaxRefIter  := n;
 end;
 
-// Evaluates a single Mandelbrot pixel via Perturbation + Series Approximation.
-// Returns iteration count (0..MaxIter), or -1 if glitch/rebasing requires 128-bit fallback.
+
 function EvalMandelbrotPerturb(
   const PData: TPerturbData;
   dcRe, dcIm: Double;
@@ -545,7 +766,7 @@ function EvalMandelbrotPerturb(
 const
   GLITCH_TOL = 1e-6;
 var
-  dc, d2, d3, dz, zRef, zFull: TComplexD;
+  dc, d2, d3, dz, zRef: TComplexD;
   dzRe, dzIm, nextDzRe, nextDzIm: Double;
   fullRe, fullIm, fullMag2, refMag2: Double;
   iter, maxRef: Integer;
@@ -553,7 +774,6 @@ begin
   dc.re := dcRe;
   dc.im := dcIm;
 
-  // Evaluate initial delta at SkipIter: dz = A*dc + B*dc^2 + C*dc^3
   if PData.SkipIter > 0 then
   begin
     d2 := CMul(dc, dc);
@@ -580,24 +800,20 @@ begin
   while iter < MaxIter do
   begin
     if iter > maxRef then
-      Exit(-1); // Reference orbit escaped early; fall back to 128-bit for this pixel
+      Exit(-1);
 
     zRef := PData.RefOrbit[iter];
     fullRe := zRef.re + dzRe;
     fullIm := zRef.im + dzIm;
     fullMag2 := fullRe * fullRe + fullIm * fullIm;
 
-    // Escape check (|Z_n + dz_n|^2 >= 4.0)
     if fullMag2 >= 4.0 then
       Exit(iter);
 
-    // Pauldelbrot glitch check: |Z_n + dz_n|^2 < 1e-6 * |Z_n|^2
     refMag2 := PData.RefMag2[iter];
     if (refMag2 > 1e-12) and (fullMag2 < refMag2 * GLITCH_TOL) then
       Exit(-1);
 
-    // Perturbation step in native 64-bit Double:
-    // dz_{n+1} = 2 * Z_n * dz_n + dz_n^2 + dc
     nextDzRe := 2.0 * (zRef.re * dzRe - zRef.im * dzIm) + (dzRe * dzRe - dzIm * dzIm) + dcRe;
     nextDzIm := 2.0 * (zRef.re * dzIm + zRef.im * dzRe) + (2.0 * dzRe * dzIm) + dcIm;
     dzRe := nextDzRe;
@@ -608,6 +824,13 @@ begin
 
   Result := MaxIter;
 end;
+
+{ 4-Wide Parallel Kernels }
+
+type
+  TDouble4 = array[0..3] of Double;
+  TInt4    = array[0..3] of Integer;
+
 procedure Mandelbrot4xPascal(const cx4: TDouble4; cy: Double; MaxIter: Integer; out iters4: TInt4); inline;
 var
   zx, zy, zx2, zy2, mag2: TDouble4;
@@ -653,119 +876,38 @@ begin
     Inc(iter);
   end;
 end;
-{ Palette Lookup Table Builder }
-
-function BuildPaletteLUT(MaxIter, PaletteIndex: Integer): TBGRPalette;
-var
-  k: Integer;
-  t, angle: Double;
-  r, g, b: Byte;
-begin
-  if MaxIter < 1 then MaxIter := 1;
-  SetLength(Result, MaxIter + 1);
-
-  for k := 0 to MaxIter - 1 do
-  begin
-    t := (k mod 256) / 255.0;
-    angle := 2.0 * Pi * (k / 64.0);
-
-    case PaletteIndex of
-      1: // Palette 1: Classic Blue / Cyan / Gold
-        begin
-          r := Round(127.5 * (1.0 + Cos(angle + 3.0)));
-          g := Round(127.5 * (1.0 + Cos(angle + 1.5)));
-          b := Round(127.5 * (1.0 + Cos(angle + 0.0)));
-        end;
-      2: // Palette 2: Inferno / Fire
-        begin
-          t := (k mod 128) / 127.0;
-          if t < 0.33 then
-          begin
-            r := Round(255 * (t / 0.33));
-            g := 0;
-            b := Round(60 * (t / 0.33));
-          end
-          else if t < 0.66 then
-          begin
-            r := 255;
-            g := Round(210 * ((t - 0.33) / 0.33));
-            b := 0;
-          end
-          else
-          begin
-            r := 255;
-            g := 210 + Round(45 * ((t - 0.66) / 0.34));
-            b := Round(255 * ((t - 0.66) / 0.34));
-          end;
-        end;
-      3: // Palette 3: Emerald & Gold
-        begin
-          r := Round(127.5 * (1.0 + Sin(angle + 4.2)));
-          g := Round(127.5 * (1.0 + Sin(angle + 0.5)));
-          b := Round(127.5 * (1.0 + Sin(angle + 2.4)));
-        end;
-      else // Palette 4: Smooth Grayscale
-        begin
-          r := Round(255.0 * t);
-          g := r;
-          b := r;
-        end;
-    end;
-
-    Result[k].R := r;
-    Result[k].G := g;
-    Result[k].B := b;
-  end;
-
-  // Interior of the set (did not diverge) = Pure Black
-  Result[MaxIter].R := 0;
-  Result[MaxIter].G := 0;
-  Result[MaxIter].B := 0;
-end;
-
-{ Single-Point Iteration Calculators for Hover Readout }
-
-function CalcMandelbrotIterations(const cxDD, cyDD: TDDouble; MaxIter: Integer): Integer;
+function CalcMandelbrotIterations(const cxQD, cyQD: TQDouble; MaxIter: Integer): Integer;
 var
   cx, cy, zx, zy, zx2, zy2: Double;
   cy2, dx, q: Double;
-  zxDD, zyDD, zx2DD, zy2DD: TDDouble;
+  zxQD, zyQD, zx2QD, zy2QD: TQDouble;
 begin
-  cx := DDToDouble(cxDD);
-  cy := DDToDouble(cyDD);
+  cx := QDToDouble(cxQD);
+  cy := QDToDouble(cyQD);
   cy2 := cy * cy;
 
-  // 1. Period-2 bulb check
   dx := cx + 1.0;
   if (dx * dx + cy2) < 0.0625 then
-  begin
-    Result := MaxIter;
-    Exit;
-  end;
+    Exit(MaxIter);
 
-  // 2. Main cardioid check
   dx := cx - 0.25;
   q := dx * dx + cy2;
   if (q * (q + dx)) < (0.25 * cy2) then
-  begin
-    Result := MaxIter;
-    Exit;
-  end;
+    Exit(MaxIter);
 
-  // 3. Use 128-bit TDDouble when zoomed past 1e12
-  if (Abs(cxDD.lo) > 0.0) or (Abs(cyDD.lo) > 0.0) then
+  if (Abs(cxQD.x1) > 0.0) or (Abs(cyQD.x1) > 0.0) then
   begin
-    zxDD := DDFromDouble(0.0);
-    zyDD := DDFromDouble(0.0);
-    zx2DD := DDFromDouble(0.0);
-    zy2DD := DDFromDouble(0.0);
+    zxQD  := QDFromDouble(0.0);
+    zyQD  := QDFromDouble(0.0);
+    zx2QD := QDFromDouble(0.0);
+    zy2QD := QDFromDouble(0.0);
     Result := 0;
-    while (Result < MaxIter) and ((zx2DD.hi + zy2DD.hi) < 4.0) do
+    while (Result < MaxIter) and ((zx2QD.x0 + zy2QD.x0) < 4.0) do
     begin
-      zyDD := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), cyDD);
-      zxDD := DDAdd(DDSub(zx2DD, zy2DD), cxDD);
-      zx2DD := DDSqr(zxDD);
-      zy2DD := DDSqr(zyDD);
+      zyQD  := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), cyQD);
+      zxQD  := QDAdd(QDSub(zx2QD, zy2QD), cxQD);
+      zx2QD := QDSqr(zxQD);
+      zy2QD := QDSqr(zyQD);
       Inc(Result);
     end;
   end
@@ -787,33 +929,33 @@ begin
   end;
 end;
 
-function CalcJuliaIterations(const zx0DD, zy0DD, cxDD, cyDD: TDDouble; MaxIter: Integer): Integer;
+function CalcJuliaIterations(const zx0QD, zy0QD, cxQD, cyQD: TQDouble; MaxIter: Integer): Integer;
 var
   zx, zy, cx, cy, tmp: Double;
-  zxDD, zyDD, zx2DD, zy2DD: TDDouble;
+  zxQD, zyQD, zx2QD, zy2QD: TQDouble;
 begin
-  if (Abs(zx0DD.lo) > 0.0) or (Abs(zy0DD.lo) > 0.0) or (Abs(cxDD.lo) > 0.0) or (Abs(cyDD.lo) > 0.0) then
+  if (Abs(zx0QD.x1) > 0.0) or (Abs(zy0QD.x1) > 0.0) or (Abs(cxQD.x1) > 0.0) or (Abs(cyQD.x1) > 0.0) then
   begin
-    zxDD := zx0DD;
-    zyDD := zy0DD;
-    zx2DD := DDSqr(zxDD);
-    zy2DD := DDSqr(zyDD);
+    zxQD  := zx0QD;
+    zyQD  := zy0QD;
+    zx2QD := QDSqr(zxQD);
+    zy2QD := QDSqr(zyQD);
     Result := 0;
-    while ((zx2DD.hi + zy2DD.hi) < 4.0) and (Result < MaxIter) do
+    while ((zx2QD.x0 + zy2QD.x0) < 4.0) and (Result < MaxIter) do
     begin
-      zyDD := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), cyDD);
-      zxDD := DDAdd(DDSub(zx2DD, zy2DD), cxDD);
-      zx2DD := DDSqr(zxDD);
-      zy2DD := DDSqr(zyDD);
+      zyQD  := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), cyQD);
+      zxQD  := QDAdd(QDSub(zx2QD, zy2QD), cxQD);
+      zx2QD := QDSqr(zxQD);
+      zy2QD := QDSqr(zyQD);
       Inc(Result);
     end;
   end
   else
   begin
-    zx := DDToDouble(zx0DD);
-    zy := DDToDouble(zy0DD);
-    cx := DDToDouble(cxDD);
-    cy := DDToDouble(cyDD);
+    zx := QDToDouble(zx0QD);
+    zy := QDToDouble(zy0QD);
+    cx := QDToDouble(cxQD);
+    cy := QDToDouble(cyQD);
     Result := 0;
     while (zx * zx + zy * zy < 4.0) and (Result < MaxIter) do
     begin
@@ -839,14 +981,13 @@ begin
   Self.Fiymax           := MInitRecord.Fiymax;
   Self.MaxIterations    := MInitRecord.MaxIterations;
   Self.Pallette         := MInitRecord.Pallette;
+  Self.SSAA             := MInitRecord.SSAA;
   Self.ThreadNumber     := ParamThreadNumber;
   Self.fForceTerminate  := False;
   Self.fProgressPercent := 0;
-  Self.SSAA := MInitRecord.SSAA;
   if not CreateSuspended then
     Self.Start;
 end;
-
 
 procedure TMyMandelbrotThread.Execute;
 begin
@@ -857,16 +998,11 @@ procedure TMyMandelbrotThread.InitTerminate;
 begin
   Self.fForceTerminate := True;
 end;
+
 procedure TMyMandelbrotThread.ThreadFinished;
 begin
   Form1.OnRenderThreadDone;
 end;
-
-//procedure TMyMandelbrotThread.CopyImage;
-//begin
-//  if not Self.fForceTerminate then
-//    Form1.UpdateMandelbrotImage(MyImage, myixmin, myixmax, myiymax);
-//end;
 
 procedure TMyMandelbrotThread.DoMandelBrot;
 const
@@ -880,49 +1016,45 @@ const
     Result := (A.B = B.B) and (A.G = B.G) and (A.R = B.R);
   end;
 
-  function EvalDeepPoint(const cxDD, cyDD: TDDouble; maxIter: Integer): Integer; inline;
+  function EvalDeepPoint(const cxQD, cyQD: TQDouble; maxIter: Integer): Integer; inline;
   var
     cx, cy, cy2, dx, q, dcRe, dcIm: Double;
-    zxDD, zyDD, zx2DD, zy2DD: TDDouble;
+    zxQD, zyQD, zx2QD, zy2QD: TQDouble;
   begin
-    cx := DDToDouble(cxDD);
-    cy := DDToDouble(cyDD);
+    cx := QDToDouble(cxQD);
+    cy := QDToDouble(cyQD);
     cy2 := cy * cy;
 
-    // 1. Period-2 bulb check
     dx := cx + 1.0;
     if (dx * dx + cy2) < 0.0625 then
       Exit(maxIter);
 
-    // 2. Main cardioid check
     dx := cx - 0.25;
     q := dx * dx + cy2;
     if (q * (q + dx)) < (0.25 * cy2) then
       Exit(maxIter);
 
-    // 3. Fast Hardware-Double Perturbation + Series Approximation
     if Form1.PerturbData.Active then
     begin
-      dcRe := DDToDouble(DDSub(cxDD, Form1.PerturbData.RefC_Re));
-      dcIm := DDToDouble(DDSub(cyDD, Form1.PerturbData.RefC_Im));
+      dcRe := QDToDouble(QDSub(cxQD, Form1.PerturbData.RefC_Re));
+      dcIm := QDToDouble(QDSub(cyQD, Form1.PerturbData.RefC_Im));
       Result := EvalMandelbrotPerturb(Form1.PerturbData, dcRe, dcIm, maxIter);
       if Result >= 0 then
         Exit;
     end;
 
-    // 4. Exact 128-bit TDDouble fallback for Pauldelbrot glitches or escaped reference
-    zxDD  := DDFromDouble(0.0);
-    zyDD  := DDFromDouble(0.0);
-    zx2DD := DDFromDouble(0.0);
-    zy2DD := DDFromDouble(0.0);
+    zxQD  := QDFromDouble(0.0);
+    zyQD  := QDFromDouble(0.0);
+    zx2QD := QDFromDouble(0.0);
+    zy2QD := QDFromDouble(0.0);
     Result := 0;
 
-    while (Result < maxIter) and ((zx2DD.hi + zy2DD.hi) < er2) do
+    while (Result < maxIter) and ((zx2QD.x0 + zy2QD.x0) < er2) do
     begin
-      zyDD  := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), cyDD);
-      zxDD  := DDAdd(DDSub(zx2DD, zy2DD), cxDD);
-      zx2DD := DDSqr(zxDD);
-      zy2DD := DDSqr(zyDD);
+      zyQD  := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), cyQD);
+      zxQD  := QDAdd(QDSub(zx2QD, zy2QD), cxQD);
+      zx2QD := QDSqr(zxQD);
+      zy2QD := QDSqr(zyQD);
       Inc(Result);
     end;
   end;
@@ -942,11 +1074,11 @@ var
   cx4                  : TDouble4;
   iters4               : TInt4;
   allInside            : Boolean;
-  cxDD, cyDD           : TDDouble;
-  subCxDD, subCyDD     : TDDouble;
-  pixelwidthDD         : TDDouble;
-  pixelheightDD        : TDDouble;
-  useDoubleDouble      : Boolean;
+  cxQD, cyQD           : TQDouble;
+  subCxQD, subCyQD     : TQDouble;
+  pixelwidthQD         : TQDouble;
+  pixelheightQD        : TQDouble;
+  useHighPrec          : Boolean;
   iteration            : integer;
   maxiteration         : integer;
   rowPtr, prevRow, nextRow: PBGR;
@@ -971,12 +1103,12 @@ begin
   maxiteration := Self.MaxIterations;
   LUT := BuildPaletteLUT(maxiteration, Self.Pallette);
 
-  pixelwidthDD  := DDDivDouble(DDSub(Self.Fcxmax, Self.Fcxmin), Self.Fixmax);
-  pixelheightDD := DDDivDouble(DDSub(Self.Fcymax, Self.Fcymin), Self.Fiymax);
-  pixelwidth    := DDToDouble(pixelwidthDD);
-  pixelheight   := DDToDouble(pixelheightDD);
+  pixelwidthQD  := QDDivDouble(QDSub(Self.Fcxmax, Self.Fcxmin), Self.Fixmax);
+  pixelheightQD := QDDivDouble(QDSub(Self.Fcymax, Self.Fcymin), Self.Fiymax);
+  pixelwidth    := QDToDouble(pixelwidthQD);
+  pixelheight   := QDToDouble(pixelheightQD);
 
-  useDoubleDouble := (Abs(pixelwidth) < 1e-12) or (Abs(pixelheight) < 1e-12);
+  useHighPrec := (Abs(pixelwidth) < 1e-12) or (Abs(pixelheight) < 1e-12);
 
   if Self.SSAA then
   begin
@@ -986,16 +1118,13 @@ begin
   else
     totalSteps := chunkHeight;
 
-  if not useDoubleDouble then
+  if not useHighPrec then
   begin
-    // =========================================================================
-    // PASS 1 (64-bit Double): 4-wide parallel base render
-    // =========================================================================
     for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
 
-      cy := DDToDouble(Self.Fcymin) + localiy * pixelheight;
+      cy := QDToDouble(Self.Fcymin) + localiy * pixelheight;
       if Abs(cy) < pixelheight * 0.5 then cy := 0.0;
       cy2 := cy * cy;
 
@@ -1009,7 +1138,7 @@ begin
         allInside := True;
         for k := 0 to 3 do
         begin
-          cx := DDToDouble(Self.Fcxmin) + (localix + k) * pixelwidth;
+          cx := QDToDouble(Self.Fcxmin) + (localix + k) * pixelwidth;
           cx4[k] := cx;
 
           dx := cx + 1.0;
@@ -1041,12 +1170,11 @@ begin
         Inc(localix, 4);
       end;
 
-      // Scalar tail for remaining 0..3 pixels
       while localix < Self.Fixmax do
       begin
         if Self.fForceTerminate then Exit;
 
-        cx := DDToDouble(Self.Fcxmin) + localix * pixelwidth;
+        cx := QDToDouble(Self.Fcxmin) + localix * pixelwidth;
         dx := cx + 1.0;
         if (dx * dx + cy2) < 0.0625 then
           iteration := maxiteration
@@ -1080,9 +1208,6 @@ begin
         InterlockedIncrement(Form1.CompletedRows);
     end;
 
-    // =========================================================================
-    // PASS 2 (64-bit Adaptive SSAA): Supersample ONLY edge pixels
-    // =========================================================================
     if Self.SSAA then
     begin
       for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
@@ -1114,7 +1239,7 @@ begin
           edgeMask[localix] := isEdge;
         end;
 
-        cy := DDToDouble(Self.Fcymin) + localiy * pixelheight;
+        cy := QDToDouble(Self.Fcymin) + localiy * pixelheight;
 
         for localix := 0 to Self.Fixmax - 1 do
         begin
@@ -1123,7 +1248,7 @@ begin
 
           if Self.fForceTerminate then Exit;
 
-          cx := DDToDouble(Self.Fcxmin) + localix * pixelwidth;
+          cx := QDToDouble(Self.Fcxmin) + localix * pixelwidth;
           sumR := 0;
           sumG := 0;
           sumB := 0;
@@ -1171,27 +1296,24 @@ begin
 
         InterlockedExchange(fProgressPercent, (100 * (chunkHeight + (localiy - Self.fmyiymin + 1))) div totalSteps);
         InterlockedIncrement(Form1.CompletedRows);
-      end;
-    end;
-  end
+        end;
+        end;
+        end
   else
   begin
-    // =========================================================================
-    // PASS 1 (Deep Zoom): Perturbation + Series Approximation + 128-bit fallback
-    // =========================================================================
     for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
 
-      cyDD := DDAdd(Self.Fcymin, DDMulDouble(pixelheightDD, localiy));
+      cyQD := QDAdd(Self.Fcymin, QDMulDouble(pixelheightQD, localiy));
       rowPtr := Form1.RowPointers[localiy];
 
       for localix := 0 to Self.Fixmax - 1 do
       begin
         if Self.fForceTerminate then Exit;
 
-        cxDD := DDAdd(Self.Fcxmin, DDMulDouble(pixelwidthDD, localix));
-        iteration := EvalDeepPoint(cxDD, cyDD, maxiteration);
+        cxQD := QDAdd(Self.Fcxmin, QDMulDouble(pixelwidthQD, localix));
+        iteration := EvalDeepPoint(cxQD, cyQD, maxiteration);
         rowPtr[localix] := LUT[iteration];
       end;
 
@@ -1200,9 +1322,6 @@ begin
         InterlockedIncrement(Form1.CompletedRows);
     end;
 
-    // =========================================================================
-    // PASS 2 (Deep Zoom Adaptive SSAA): Supersample ONLY edge pixels
-    // =========================================================================
     if Self.SSAA then
     begin
       for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
@@ -1234,7 +1353,7 @@ begin
           edgeMask[localix] := isEdge;
         end;
 
-        cyDD := DDAdd(Self.Fcymin, DDMulDouble(pixelheightDD, localiy));
+        cyQD := QDAdd(Self.Fcymin, QDMulDouble(pixelheightQD, localiy));
 
         for localix := 0 to Self.Fixmax - 1 do
         begin
@@ -1243,16 +1362,16 @@ begin
 
           if Self.fForceTerminate then Exit;
 
-          cxDD := DDAdd(Self.Fcxmin, DDMulDouble(pixelwidthDD, localix));
+          cxQD := QDAdd(Self.Fcxmin, QDMulDouble(pixelwidthQD, localix));
           sumR := 0;
           sumG := 0;
           sumB := 0;
 
           for subIdx := 0 to 3 do
           begin
-            subCxDD := DDAdd(cxDD, DDMulDouble(pixelwidthDD, SUB_OFFSETS[subIdx]));
-            subCyDD := DDAdd(cyDD, DDMulDouble(pixelheightDD, SUB_OFFSETS_Y[subIdx]));
-            iteration := EvalDeepPoint(subCxDD, subCyDD, maxiteration);
+            subCxQD := QDAdd(cxQD, QDMulDouble(pixelwidthQD, SUB_OFFSETS[subIdx]));
+            subCyQD := QDAdd(cyQD, QDMulDouble(pixelheightQD, SUB_OFFSETS_Y[subIdx]));
+            iteration := EvalDeepPoint(subCxQD, subCyQD, maxiteration);
 
             sampleBGR := LUT[iteration];
             Inc(sumR, sampleBGR.R);
@@ -1275,10 +1394,6 @@ begin
   if not Self.fForceTerminate then
     Self.Synchronize(@ThreadFinished);
 end;
-
-
-
-
 { TMyJuliaThread }
 
 constructor TMyJuliaThread.Create(CreateSuspended: boolean; ParamThreadNumber: integer; JInitRecord: TJInitParam);
@@ -1294,10 +1409,10 @@ begin
   Self.MoveY            := JInitRecord.moveY;
   Self.jmaxiterations   := JInitRecord.jmaxiterations;
   Self.Pallette         := JInitRecord.Pallette;
+  Self.SSAA             := JInitRecord.SSAA;
   Self.Fixmax           := JInitRecord.Fixmax;
   Self.Fiymax           := JInitRecord.Fiymax;
   Self.ThreadNumber     := ParamThreadNumber;
-  Self.SSAA             := JInitRecord.SSAA;
   Self.fForceTerminate  := False;
   Self.fProgressPercent := 0;
   if not CreateSuspended then
@@ -1313,10 +1428,12 @@ procedure TMyJuliaThread.InitTerminate;
 begin
   Self.fForceTerminate := True;
 end;
+
 procedure TMyJuliaThread.ThreadFinished;
 begin
   Form1.OnRenderThreadDone;
 end;
+
 procedure TMyJuliaThread.DoJulia;
 const
   SUB_OFFSETS  : array[0..3] of Double = (0.25, 0.75, 0.25, 0.75);
@@ -1345,10 +1462,10 @@ var
   halfFixmax           : Double;
   halfFiymax           : Double;
   zoomVal              : Double;
-  stepXDD, stepYDD     : TDDouble;
-  jzxDD, jzyDD         : TDDouble;
-  zx2DD, zy2DD         : TDDouble;
-  useDoubleDouble      : Boolean;
+  stepXQD, stepYQD     : TQDouble;
+  jzxQD, jzyQD         : TQDouble;
+  zx2QD, zy2QD         : TQDouble;
+  useHighPrec          : Boolean;
   LUT                  : TBGRPalette;
 begin
   Self.fmyiymin := (Self.Fiymax * Self.ThreadNumber) div Self.CPU;
@@ -1365,14 +1482,14 @@ begin
 
   halfFixmax := Self.Fixmax * 0.5;
   halfFiymax := Self.Fiymax * 0.5;
-  zoomVal    := DDToDouble(Self.zoom);
+  zoomVal    := QDToDouble(Self.zoom);
   if zoomVal = 0.0 then zoomVal := 1.0;
 
   invHalfZoomX := 2.0 / (0.5 * zoomVal * Self.Fixmax);
   invHalfZoomY := 2.0 / (0.5 * zoomVal * Self.Fiymax);
 
-  useDoubleDouble := (Abs(invHalfZoomX) < 1e-12) or (Abs(invHalfZoomY) < 1e-12) or
-                     (Abs(Self.jcx.lo) > 0.0) or (Abs(Self.jcy.lo) > 0.0);
+  useHighPrec := (Abs(invHalfZoomX) < 1e-12) or (Abs(invHalfZoomY) < 1e-12) or
+                 (Abs(Self.jcx.x1) > 0.0) or (Abs(Self.jcy.x1) > 0.0);
 
   LUT := BuildPaletteLUT(Self.jmaxiterations, Self.Pallette);
 
@@ -1384,16 +1501,13 @@ begin
   else
     totalSteps := chunkHeight;
 
-  if not useDoubleDouble then
+  if not useHighPrec then
   begin
-    cx := DDToDouble(Self.jcx);
-    cy := DDToDouble(Self.jcy);
-    moveXVal := DDToDouble(Self.moveX);
-    moveYVal := DDToDouble(Self.moveY);
+    cx := QDToDouble(Self.jcx);
+    cy := QDToDouble(Self.jcy);
+    moveXVal := QDToDouble(Self.moveX);
+    moveYVal := QDToDouble(Self.moveY);
 
-    // =========================================================================
-    // PASS 1: Fast 1x base render
-    // =========================================================================
     for y := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
@@ -1424,9 +1538,6 @@ begin
         InterlockedIncrement(Form1.CompletedRows);
     end;
 
-    // =========================================================================
-    // PASS 2 (Adaptive SSAA): Supersample ONLY edge pixels where neighbors differ
-    // =========================================================================
     if Self.SSAA then
     begin
       for y := Self.fmyiymin to Self.fmyiymax - 1 do
@@ -1434,14 +1545,8 @@ begin
         if Self.fForceTerminate then Exit;
 
         rowPtr := Form1.RowPointers[y];
-        if y > Self.fmyiymin then
-          prevRow := Form1.RowPointers[y - 1]
-        else
-          prevRow := nil;
-        if y < Self.fmyiymax - 1 then
-          nextRow := Form1.RowPointers[y + 1]
-        else
-          nextRow := nil;
+        if y > Self.fmyiymin then prevRow := Form1.RowPointers[y - 1] else prevRow := nil;
+        if y < Self.fmyiymax - 1 then nextRow := Form1.RowPointers[y + 1] else nextRow := nil;
 
         for x := 0 to Self.Fixmax - 1 do
         begin
@@ -1460,21 +1565,15 @@ begin
 
         for x := 0 to Self.Fixmax - 1 do
         begin
-          if not edgeMask[x] then
-            Continue;
-
+          if not edgeMask[x] then Continue;
           if Self.fForceTerminate then Exit;
 
-          sumR := 0;
-          sumG := 0;
-          sumB := 0;
-
+          sumR := 0; sumG := 0; sumB := 0;
           for subIdx := 0 to 3 do
           begin
             jzx := ((x + SUB_OFFSETS[subIdx]) - halfFixmax) * invHalfZoomX + moveXVal;
             jzy := ((y + SUB_OFFSETS_Y[subIdx]) - halfFiymax) * invHalfZoomY + moveYVal;
             i := 0;
-
             while (jzx * jzx + jzy * jzy < 4.0) and (i < Self.jmaxiterations) do
             begin
               tmp := jzx * jzx - jzy * jzy + cx;
@@ -1482,11 +1581,8 @@ begin
               jzx := tmp;
               Inc(i);
             end;
-
             sampleBGR := LUT[i];
-            Inc(sumR, sampleBGR.R);
-            Inc(sumG, sampleBGR.G);
-            Inc(sumB, sampleBGR.B);
+            Inc(sumR, sampleBGR.R); Inc(sumG, sampleBGR.G); Inc(sumB, sampleBGR.B);
           end;
 
           rowPtr[x].R := Byte(sumR shr 2);
@@ -1501,12 +1597,9 @@ begin
   end
   else
   begin
-    stepXDD := DDDivDouble(DDFromDouble(4.0), zoomVal * Self.Fixmax);
-    stepYDD := DDDivDouble(DDFromDouble(4.0), zoomVal * Self.Fiymax);
+    stepXQD := QDDivDouble(QDFromDouble(4.0), zoomVal * Self.Fixmax);
+    stepYQD := QDDivDouble(QDFromDouble(4.0), zoomVal * Self.Fiymax);
 
-    // =========================================================================
-    // PASS 1 (128-bit TDDouble): Fast 1x base render
-    // =========================================================================
     for y := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
@@ -1517,18 +1610,18 @@ begin
       begin
         if Self.fForceTerminate then Exit;
 
-        jzxDD := DDAdd(Self.moveX, DDMulDouble(stepXDD, x - halfFixmax));
-        jzyDD := DDAdd(Self.moveY, DDMulDouble(stepYDD, y - halfFiymax));
-        zx2DD := DDSqr(jzxDD);
-        zy2DD := DDSqr(jzyDD);
+        jzxQD := QDAdd(Self.moveX, QDMulDouble(stepXQD, x - halfFixmax));
+        jzyQD := QDAdd(Self.moveY, QDMulDouble(stepYQD, y - halfFiymax));
+        zx2QD := QDSqr(jzxQD);
+        zy2QD := QDSqr(jzyQD);
         i := 0;
 
-        while ((zx2DD.hi + zy2DD.hi) < 4.0) and (i < Self.jmaxiterations) do
+        while ((zx2QD.x0 + zy2QD.x0) < 4.0) and (i < Self.jmaxiterations) do
         begin
-          jzyDD := DDAdd(DDMulDouble(DDMul(jzxDD, jzyDD), 2.0), Self.jcy);
-          jzxDD := DDAdd(DDSub(zx2DD, zy2DD), Self.jcx);
-          zx2DD := DDSqr(jzxDD);
-          zy2DD := DDSqr(jzyDD);
+          jzyQD := QDAdd(QDMulDouble(QDMul(jzxQD, jzyQD), 2.0), Self.jcy);
+          jzxQD := QDAdd(QDSub(zx2QD, zy2QD), Self.jcx);
+          zx2QD := QDSqr(jzxQD);
+          zy2QD := QDSqr(jzyQD);
           Inc(i);
         end;
 
@@ -1540,9 +1633,6 @@ begin
         InterlockedIncrement(Form1.CompletedRows);
     end;
 
-    // =========================================================================
-    // PASS 2 (128-bit Adaptive SSAA): Supersample ONLY edge pixels
-    // =========================================================================
     if Self.SSAA then
     begin
       for y := Self.fmyiymin to Self.fmyiymax - 1 do
@@ -1550,14 +1640,8 @@ begin
         if Self.fForceTerminate then Exit;
 
         rowPtr := Form1.RowPointers[y];
-        if y > Self.fmyiymin then
-          prevRow := Form1.RowPointers[y - 1]
-        else
-          prevRow := nil;
-        if y < Self.fmyiymax - 1 then
-          nextRow := Form1.RowPointers[y + 1]
-        else
-          nextRow := nil;
+        if y > Self.fmyiymin then prevRow := Form1.RowPointers[y - 1] else prevRow := nil;
+        if y < Self.fmyiymax - 1 then nextRow := Form1.RowPointers[y + 1] else nextRow := nil;
 
         for x := 0 to Self.Fixmax - 1 do
         begin
@@ -1576,36 +1660,27 @@ begin
 
         for x := 0 to Self.Fixmax - 1 do
         begin
-          if not edgeMask[x] then
-            Continue;
-
+          if not edgeMask[x] then Continue;
           if Self.fForceTerminate then Exit;
 
-          sumR := 0;
-          sumG := 0;
-          sumB := 0;
-
+          sumR := 0; sumG := 0; sumB := 0;
           for subIdx := 0 to 3 do
           begin
-            jzxDD := DDAdd(Self.moveX, DDMulDouble(stepXDD, (x + SUB_OFFSETS[subIdx]) - halfFixmax));
-            jzyDD := DDAdd(Self.moveY, DDMulDouble(stepYDD, (y + SUB_OFFSETS_Y[subIdx]) - halfFiymax));
-            zx2DD := DDSqr(jzxDD);
-            zy2DD := DDSqr(jzyDD);
+            jzxQD := QDAdd(Self.moveX, QDMulDouble(stepXQD, (x + SUB_OFFSETS[subIdx]) - halfFixmax));
+            jzyQD := QDAdd(Self.moveY, QDMulDouble(stepYQD, (y + SUB_OFFSETS_Y[subIdx]) - halfFiymax));
+            zx2QD := QDSqr(jzxQD);
+            zy2QD := QDSqr(jzyQD);
             i := 0;
-
-            while ((zx2DD.hi + zy2DD.hi) < 4.0) and (i < Self.jmaxiterations) do
+            while ((zx2QD.x0 + zy2QD.x0) < 4.0) and (i < Self.jmaxiterations) do
             begin
-              jzyDD := DDAdd(DDMulDouble(DDMul(jzxDD, jzyDD), 2.0), Self.jcy);
-              jzxDD := DDAdd(DDSub(zx2DD, zy2DD), Self.jcx);
-              zx2DD := DDSqr(jzxDD);
-              zy2DD := DDSqr(jzyDD);
+              jzyQD := QDAdd(QDMulDouble(QDMul(jzxQD, jzyQD), 2.0), Self.jcy);
+              jzxQD := QDAdd(QDSub(zx2QD, zy2QD), Self.jcx);
+              zx2QD := QDSqr(jzxQD);
+              zy2QD := QDSqr(jzyQD);
               Inc(i);
             end;
-
             sampleBGR := LUT[i];
-            Inc(sumR, sampleBGR.R);
-            Inc(sumG, sampleBGR.G);
-            Inc(sumB, sampleBGR.B);
+            Inc(sumR, sampleBGR.R); Inc(sumG, sampleBGR.G); Inc(sumB, sampleBGR.B);
           end;
 
           rowPtr[x].R := Byte(sumR shr 2);
@@ -1623,9 +1698,6 @@ begin
   if not Self.fForceTerminate then
     Self.Synchronize(@ThreadFinished);
 end;
-
-
-
 { TForm1 }
 
 procedure TForm1.CleanupThreads;
@@ -1693,19 +1765,18 @@ begin
   end;
 end;
 
-
-
 procedure TForm1.EnableAllControls;
 begin
   Form1.BorderIcons := [biMaximize, biMinimize, biSystemMenu];
   RadioGroup1.Enabled := True;
+  RadioGroup2.Enabled := True;
+  MSSAACheckBox.Enabled := True;
+  JSSAACheckBox1.Enabled := True;
   Edit1.Enabled := True;
   UpDown1.Enabled := True;
   BitBtn2.Enabled := True;
   BitBtn3.Enabled := True;
   Timer1.Enabled := False;
-  MSSAACheckBox.Enabled := True;
-  JSSAACheckBox1.Enabled := True;
   Timer1Timer(nil);
 end;
 
@@ -1713,12 +1784,13 @@ procedure TForm1.DisableAllControls;
 begin
   Form1.BorderIcons := [biSystemMenu];
   RadioGroup1.Enabled := False;
+  RadioGroup2.Enabled := False;
+  MSSAACheckBox.Enabled := False;
+  JSSAACheckBox1.Enabled := False;
   Edit1.Enabled := False;
   UpDown1.Enabled := False;
   BitBtn2.Enabled := False;
   BitBtn3.Enabled := False;
-  MSSAACheckBox.Enabled := False;
-  JSSAACheckBox1.Enabled := False;
   Timer1.Enabled := True;
 end;
 
@@ -1748,7 +1820,7 @@ begin
   VisibleControlPanel := True;
   Timer1.Interval := 50;
 
-  Caption := 'Fractals on ' + IntToStr(CPU) + ' threads (128-bit DD)';
+  Caption := 'Fractals on ' + IntToStr(CPU) + ' threads (256-bit QD + Perturbation)';
   SetLength(MThreads, CPU);
   SetLength(JThreads, CPU);
 
@@ -1820,23 +1892,23 @@ end;
 procedure TForm1.UpdateInfo();
 begin
   // Mandelbrot
-  Mcx1minLabel.Caption := 'cx1=' + FloatToStrF(DDToDouble(cxminabs), ffnumber, 2, 6);
-  Mcx2minLabel.Caption := 'cx2=' + FloatToStrF(DDToDouble(cxmaxabs), ffnumber, 2, 6);
-  Mcy1minLabel.Caption := 'cy1=' + FloatToStrF(DDToDouble(cyminabs), ffnumber, 2, 6);
-  Mcy2minLabel.Caption := 'cy2=' + FloatToStrF(DDToDouble(cymaxabs), ffnumber, 2, 6);
-  Mcx1minLabel.Hint := 'cx1=' + DDToFullString(cxminabs);
-  Mcx2minLabel.Hint := 'cx2=' + DDToFullString(cxmaxabs);
-  Mcy1minLabel.Hint := 'cy1=' + DDToFullString(cyminabs);
-  Mcy2minLabel.Hint := 'cy2=' + DDToFullString(cymaxabs);
+  Mcx1minLabel.Caption := 'cx1=' + FloatToStrF(QDToDouble(cxminabs), ffnumber, 2, 6);
+  Mcx2minLabel.Caption := 'cx2=' + FloatToStrF(QDToDouble(cxmaxabs), ffnumber, 2, 6);
+  Mcy1minLabel.Caption := 'cy1=' + FloatToStrF(QDToDouble(cyminabs), ffnumber, 2, 6);
+  Mcy2minLabel.Caption := 'cy2=' + FloatToStrF(QDToDouble(cymaxabs), ffnumber, 2, 6);
+  Mcx1minLabel.Hint := 'cx1=' + QDToFullString(cxminabs);
+  Mcx2minLabel.Hint := 'cx2=' + QDToFullString(cxmaxabs);
+  Mcy1minLabel.Hint := 'cy1=' + QDToFullString(cyminabs);
+  Mcy2minLabel.Hint := 'cy2=' + QDToFullString(cymaxabs);
 
-  Mcx1curLabel.Caption := 'cx1=' + FloatToStrF(DDToDouble(cxmin), ffnumber, 2, 4);
-  Mcx2curLabel.Caption := 'cx2=' + FloatToStrF(DDToDouble(cxmax), ffnumber, 2, 4);
-  Mcy1curLabel.Caption := 'cy1=' + FloatToStrF(DDToDouble(cymin), ffnumber, 2, 4);
-  Mcy2curLabel.Caption := 'cy2=' + FloatToStrF(DDToDouble(cymax), ffnumber, 2, 4);
-  Mcx1curLabel.Hint := 'cx1=' + DDToFullString(cxmin);
-  Mcx2curLabel.Hint := 'cx2=' + DDToFullString(cxmax);
-  Mcy1curLabel.Hint := 'cy1=' + DDToFullString(cymin);
-  Mcy2curLabel.Hint := 'cy2=' + DDToFullString(cymax);
+  Mcx1curLabel.Caption := 'cx1=' + FloatToStrF(QDToDouble(cxmin), ffnumber, 2, 4);
+  Mcx2curLabel.Caption := 'cx2=' + FloatToStrF(QDToDouble(cxmax), ffnumber, 2, 4);
+  Mcy1curLabel.Caption := 'cy1=' + FloatToStrF(QDToDouble(cymin), ffnumber, 2, 4);
+  Mcy2curLabel.Caption := 'cy2=' + FloatToStrF(QDToDouble(cymax), ffnumber, 2, 4);
+  Mcx1curLabel.Hint := 'cx1=' + QDToFullString(cxmin);
+  Mcx2curLabel.Hint := 'cx2=' + QDToFullString(cxmax);
+  Mcy1curLabel.Hint := 'cy1=' + QDToFullString(cymin);
+  Mcy2curLabel.Hint := 'cy2=' + QDToFullString(cymax);
 
   MTopLeftCoordinatesLabel.Caption := 'Top Left: (' + IntToStr(x1) + ', ' + IntToStr(y1) + ')';
   MCurrentCoordinatesLabel.Caption := 'Current:  (' + IntToStr(x2) + ', ' + IntToStr(y2) + ')';
@@ -1844,18 +1916,18 @@ begin
   MZoomLabel.Caption := 'Zoom=' + FloatToStrF(MZoom, ffExponent, 4, 2);
 
   // Julia
-  JcxLabel.Caption := 'cx=' + FloatToStrF(DDToDouble(jcx), ffnumber, 2, 16);
-  JcyLabel.Caption := 'cy=' + FloatToStrF(DDToDouble(jcy), ffnumber, 2, 16);
-  JcxLabel.Hint := 'cx=' + DDToFullString(jcx);
-  JcyLabel.Hint := 'cy=' + DDToFullString(jcy);
+  JcxLabel.Caption := 'cx=' + FloatToStrF(QDToDouble(jcx), ffnumber, 2, 16);
+  JcyLabel.Caption := 'cy=' + FloatToStrF(QDToDouble(jcy), ffnumber, 2, 16);
+  JcxLabel.Hint := 'cx=' + QDToFullString(jcx);
+  JcyLabel.Hint := 'cy=' + QDToFullString(jcy);
 
   JX1Label.Caption := 'Top Left: (' + IntToStr(jx1) + ', ' + IntToStr(jy1) + ')';
   JX2Label.Caption := 'Current:  (' + IntToStr(jx2) + ', ' + IntToStr(jy2) + ')';
-  JZoomLabel.Caption := 'Zoom=' + FloatToStrF(DDToDouble(zoom), ffExponent, 4, 2);
-  JPanXLabel.Caption := 'Pan X=' + FloatToStrF(DDToDouble(MoveX), ffnumber, 2, 4);
-  JPanYLabel.Caption := 'Pan Y=' + FloatToStrF(DDToDouble(MoveY), ffnumber, 2, 4);
-  JPanXLabel.Hint := 'Pan X=' + DDToFullString(MoveX);
-  JPanYLabel.Hint := 'Pan Y=' + DDToFullString(MoveY);
+  JZoomLabel.Caption := 'Zoom=' + FloatToStrF(QDToDouble(zoom), ffExponent, 4, 2);
+  JPanXLabel.Caption := 'Pan X=' + FloatToStrF(QDToDouble(MoveX), ffnumber, 2, 4);
+  JPanYLabel.Caption := 'Pan Y=' + FloatToStrF(QDToDouble(MoveY), ffnumber, 2, 4);
+  JPanXLabel.Hint := 'Pan X=' + QDToFullString(MoveX);
+  JPanYLabel.Hint := 'Pan Y=' + QDToFullString(MoveY);
 
   if JuliaSync then
   begin
@@ -1885,39 +1957,38 @@ begin
   end;
 end;
 
-procedure TForm1.UpdateInfoNonCommitted(const acx1, acx2, acy1, acy2: TDDouble);
+procedure TForm1.UpdateInfoNonCommitted(const acx1, acx2, acy1, acy2: TQDouble);
 begin
-  Mcx1curLabel.Caption := 'cx1=' + FloatToStrF(DDToDouble(acx1), ffnumber, 2, 4);
-  Mcx2curLabel.Caption := 'cx2=' + FloatToStrF(DDToDouble(acx2), ffnumber, 2, 4);
-  Mcy1curLabel.Caption := 'cy1=' + FloatToStrF(DDToDouble(acy1), ffnumber, 2, 4);
-  Mcy2curLabel.Caption := 'cy2=' + FloatToStrF(DDToDouble(acy2), ffnumber, 2, 4);
-  Mcx1curLabel.Hint := 'cx1=' + DDToFullString(acx1);
-  Mcx2curLabel.Hint := 'cx2=' + DDToFullString(acx2);
-  Mcy1curLabel.Hint := 'cy1=' + DDToFullString(acy1);
-  Mcy2curLabel.Hint := 'cy2=' + DDToFullString(acy2);
+  Mcx1curLabel.Caption := 'cx1=' + FloatToStrF(QDToDouble(acx1), ffnumber, 2, 4);
+  Mcx2curLabel.Caption := 'cx2=' + FloatToStrF(QDToDouble(acx2), ffnumber, 2, 4);
+  Mcy1curLabel.Caption := 'cy1=' + FloatToStrF(QDToDouble(acy1), ffnumber, 2, 4);
+  Mcy2curLabel.Caption := 'cy2=' + FloatToStrF(QDToDouble(acy2), ffnumber, 2, 4);
+  Mcx1curLabel.Hint := 'cx1=' + QDToFullString(acx1);
+  Mcx2curLabel.Hint := 'cx2=' + QDToFullString(acx2);
+  Mcy1curLabel.Hint := 'cy1=' + QDToFullString(acy1);
+  Mcy2curLabel.Hint := 'cy2=' + QDToFullString(acy2);
 end;
 
 procedure TForm1.UpdateDefaultParameters();
 begin
   // Julia
-  jcx   := DDFromDouble(-0.7);
-  jcy   := DDFromDouble(0.27015);
-  zoom  := DDFromDouble(1.0);
-  moveX := DDFromDouble(0.0);
-  moveY := DDFromDouble(0.0);
+  jcx   := QDFromDouble(-0.7);
+  jcy   := QDFromDouble(0.27015);
+  zoom  := QDFromDouble(1.0);
+  moveX := QDFromDouble(0.0);
+  moveY := QDFromDouble(0.0);
 
   // Mandelbrot
-  cxmin    := DDFromDouble(-2.01);
-  cxmax    := DDFromDouble(2.01);
-  cymin    := DDFromDouble(-2.01);
-  cymax    := DDFromDouble(2.01);
+  cxmin    := QDFromDouble(-2.01);
+  cxmax    := QDFromDouble(2.01);
+  cymin    := QDFromDouble(-2.01);
+  cymax    := QDFromDouble(2.01);
   cxminabs := cxmin;
   cxmaxabs := cxmax;
   cyminabs := cymin;
   cymaxabs := cymax;
   MZoom    := 1.0;
 end;
-
 procedure TForm1.MandelbrotImageMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
@@ -1936,7 +2007,7 @@ begin
           Shape1.Left := x1;
           Shape1.Top := y1;
           Shape1.Show;
-          if (DDToDouble(DDSub(cxmaxabs, cxminabs)) = 0.0) or (DDToDouble(DDSub(cymaxabs, cyminabs)) = 0.0) then
+          if (QDToDouble(QDSub(cxmaxabs, cxminabs)) = 0.0) or (QDToDouble(QDSub(cymaxabs, cyminabs)) = 0.0) then
           begin
             MessageBox(0, PChar('Max zoom reached.'), PChar('The end'), MB_ICONWARNING);
             Shape1.Hide;
@@ -1944,21 +2015,21 @@ begin
           end
           else
           begin
-            cxmin := DDInterp(cxminabs, cxmaxabs, x1, MandelbrotImage.Width);
-            cxmax := DDInterp(cxminabs, cxmaxabs, x2, MandelbrotImage.Width);
-            cymin := DDInterp(cyminabs, cymaxabs, y1, MandelbrotImage.Height);
-            cymax := DDInterp(cyminabs, cymaxabs, y2, MandelbrotImage.Height);
+            cxmin := QDInterp(cxminabs, cxmaxabs, x1, MandelbrotImage.Width);
+            cxmax := QDInterp(cxminabs, cxmaxabs, x2, MandelbrotImage.Width);
+            cymin := QDInterp(cyminabs, cymaxabs, y1, MandelbrotImage.Height);
+            cymax := QDInterp(cyminabs, cymaxabs, y2, MandelbrotImage.Height);
             UpdateInfo();
           end;
         end;
       end;
     mbRight:
       begin
-        jcx := DDInterp(cxminabs, cxmaxabs, X, MandelbrotImage.Width);
-        jcy := DDInterp(cyminabs, cymaxabs, Y, MandelbrotImage.Height);
-        zoom := DDFromDouble(1.0);
-        MoveX := DDFromDouble(0.0);
-        MoveY := DDFromDouble(0.0);
+        jcx := QDInterp(cxminabs, cxmaxabs, X, MandelbrotImage.Width);
+        jcy := QDInterp(cyminabs, cymaxabs, Y, MandelbrotImage.Height);
+        zoom := QDFromDouble(1.0);
+        MoveX := QDFromDouble(0.0);
+        MoveY := QDFromDouble(0.0);
         JuliaSync := True;
         Form1.MouseDownFromMandelbrot := True;
         RadioGroup1.ItemIndex := 1;
@@ -1970,15 +2041,14 @@ begin
   end;
 end;
 
-
 procedure TForm1.MandelbrotImageMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
 var
   divergence: string;
   iterCount, maxIter: integer;
-  curCx, curCy: TDDouble;
+  curCx, curCy: TQDouble;
 begin
   if saving then exit;
-  if (DDToDouble(DDSub(cxmaxabs, cxminabs)) = 0.0) or (DDToDouble(DDSub(cymaxabs, cyminabs)) = 0.0) then
+  if (QDToDouble(QDSub(cxmaxabs, cxminabs)) = 0.0) or (QDToDouble(QDSub(cymaxabs, cyminabs)) = 0.0) then
     exit;
 
   maxIter := StrToIntDef(Edit1.Text, 200);
@@ -1986,8 +2056,8 @@ begin
 
   if (X >= 0) and (X < MandelbrotImage.Width) and (Y >= 0) and (Y < MandelbrotImage.Height) then
   begin
-    curCx := DDInterp(cxminabs, cxmaxabs, X, MandelbrotImage.Width);
-    curCy := DDInterp(cyminabs, cymaxabs, Y, MandelbrotImage.Height);
+    curCx := QDInterp(cxminabs, cxmaxabs, X, MandelbrotImage.Width);
+    curCy := QDInterp(cyminabs, cymaxabs, Y, MandelbrotImage.Height);
     iterCount := CalcMandelbrotIterations(curCx, curCy, maxIter);
     if iterCount >= maxIter then
       divergence := 'none'
@@ -2007,10 +2077,10 @@ begin
 
   if Shift = [ssShift, ssLeft] then
   begin
-    cxmin := DDInterp(cxminabs, cxmaxabs, x1, MandelbrotImage.Width);
-    cxmax := DDInterp(cxminabs, cxmaxabs, x2, MandelbrotImage.Width);
-    cymin := DDInterp(cyminabs, cymaxabs, y1, MandelbrotImage.Height);
-    cymax := DDInterp(cyminabs, cymaxabs, y2, MandelbrotImage.Height);
+    cxmin := QDInterp(cxminabs, cxmaxabs, x1, MandelbrotImage.Width);
+    cxmax := QDInterp(cxminabs, cxmaxabs, x2, MandelbrotImage.Width);
+    cymin := QDInterp(cyminabs, cymaxabs, y1, MandelbrotImage.Height);
+    cymax := QDInterp(cyminabs, cymaxabs, y2, MandelbrotImage.Height);
     UpdateInfo();
     Shape1.Left := Min(x1, x2);
     Shape1.Top := Min(y1, y2);
@@ -2019,10 +2089,10 @@ begin
   end
   else
   begin
-    acxmin := DDInterp(cxminabs, cxmaxabs, x1, MandelbrotImage.Width);
-    acxmax := DDInterp(cxminabs, cxmaxabs, x2, MandelbrotImage.Width);
-    acymin := DDInterp(cyminabs, cymaxabs, y1, MandelbrotImage.Height);
-    acymax := DDInterp(cyminabs, cymaxabs, y2, MandelbrotImage.Height);
+    acxmin := QDInterp(cxminabs, cxmaxabs, x1, MandelbrotImage.Width);
+    acxmax := QDInterp(cxminabs, cxmaxabs, x2, MandelbrotImage.Width);
+    acymin := QDInterp(cyminabs, cymaxabs, y1, MandelbrotImage.Height);
+    acymax := QDInterp(cyminabs, cymaxabs, y2, MandelbrotImage.Height);
     UpdateInfo();
     UpdateInfoNonCommitted(acxmin, acxmax, acymin, acymax);
   end;
@@ -2031,19 +2101,19 @@ end;
 procedure TForm1.MandelbrotImageMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 var
-  tmp: TDDouble;
+  tmp: TQDouble;
 begin
   if saving then exit;
   if (Button = mbLeft) and (Shift = [ssShift]) then
   begin
     Shape1.Hide;
-    if DDToDouble(cxmin) > DDToDouble(cxmax) then
+    if QDToDouble(cxmin) > QDToDouble(cxmax) then
     begin
       tmp := cxmin;
       cxmin := cxmax;
       cxmax := tmp;
     end;
-    if DDToDouble(cymin) > DDToDouble(cymax) then
+    if QDToDouble(cymin) > QDToDouble(cymax) then
     begin
       tmp := cymin;
       cymin := cymax;
@@ -2055,7 +2125,7 @@ begin
     cyminabs := cymin;
     cymaxabs := cymax;
 
-    if (DDToDouble(DDSub(cxmaxabs, cxminabs)) = 0.0) or (DDToDouble(DDSub(cymaxabs, cyminabs)) = 0.0) then
+    if (QDToDouble(QDSub(cxmaxabs, cxminabs)) = 0.0) or (QDToDouble(QDSub(cymaxabs, cyminabs)) = 0.0) then
     begin
       MessageBox(0, PChar('Max zoom reached.'), PChar('The end'), MB_ICONWARNING);
       Exit;
@@ -2076,6 +2146,7 @@ begin
   iymax := MandelbrotImage.Height;
   MandelbrotImage.Picture.Bitmap.SetSize(ixmax, iymax);
 end;
+
 procedure TForm1.JuliaImageMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
@@ -2103,8 +2174,8 @@ procedure TForm1.JuliaImageMouseMove(Sender: TObject; Shift: TShiftState; X, Y: 
 var
   divergence: String;
   iterCount, maxIter: integer;
-  curZxDD, curZyDD: TDDouble;
-  stepXDD, stepYDD: TDDouble;
+  curZxQD, curZyQD: TQDouble;
+  stepXQD, stepYQD: TQDouble;
   zoomVal: Double;
 begin
   if saving then exit;
@@ -2122,14 +2193,14 @@ begin
 
   if (X >= 0) and (X < JuliaImage.Width) and (Y >= 0) and (Y < JuliaImage.Height) and (ixmax > 0) and (iymax > 0) then
   begin
-    zoomVal := DDToDouble(zoom);
+    zoomVal := QDToDouble(zoom);
     if zoomVal = 0.0 then zoomVal := 1.0;
-    stepXDD := DDDivDouble(DDFromDouble(4.0), zoomVal * ixmax);
-    stepYDD := DDDivDouble(DDFromDouble(4.0), zoomVal * iymax);
-    curZxDD := DDAdd(moveX, DDMulDouble(stepXDD, X - ixmax * 0.5));
-    curZyDD := DDAdd(moveY, DDMulDouble(stepYDD, Y - iymax * 0.5));
+    stepXQD := QDDivDouble(QDFromDouble(4.0), zoomVal * ixmax);
+    stepYQD := QDDivDouble(QDFromDouble(4.0), zoomVal * iymax);
+    curZxQD := QDAdd(moveX, QDMulDouble(stepXQD, X - ixmax * 0.5));
+    curZyQD := QDAdd(moveY, QDMulDouble(stepYQD, Y - iymax * 0.5));
 
-    iterCount := CalcJuliaIterations(curZxDD, curZyDD, jcx, jcy, maxIter);
+    iterCount := CalcJuliaIterations(curZxQD, curZyQD, jcx, jcy, maxIter);
     if iterCount >= maxIter then
       divergence := 'none'
     else
@@ -2148,7 +2219,7 @@ procedure TForm1.JuliaImageMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 var
   zoomVal, newZoomVal: Double;
-  stepXDD, stepYDD: TDDouble;
+  stepXQD, stepYQD: TQDouble;
 begin
   if saving then exit;
   case Button of
@@ -2158,24 +2229,24 @@ begin
         begin
           if ((Abs(jx2 - jx1) > 10) and (Abs(jy2 - jy1) > 10)) then
           begin
-            zoomVal := DDToDouble(zoom);
+            zoomVal := QDToDouble(zoom);
             if zoomVal = 0.0 then zoomVal := 1.0;
 
-            stepXDD := DDDivDouble(DDFromDouble(4.0), zoomVal * ixmax);
-            stepYDD := DDDivDouble(DDFromDouble(4.0), zoomVal * iymax);
+            stepXQD := QDDivDouble(QDFromDouble(4.0), zoomVal * ixmax);
+            stepYQD := QDDivDouble(QDFromDouble(4.0), zoomVal * iymax);
 
-            re_left   := DDAdd(MoveX, DDMulDouble(stepXDD, Min(jx1, jx2) - ixmax * 0.5));
-            im_top    := DDAdd(MoveY, DDMulDouble(stepYDD, Min(jy1, jy2) - iymax * 0.5));
-            re_right  := DDAdd(MoveX, DDMulDouble(stepXDD, Max(jx1, jx2) - ixmax * 0.5));
-            im_bottom := DDAdd(MoveY, DDMulDouble(stepYDD, Max(jy1, jy2) - iymax * 0.5));
+            re_left   := QDAdd(MoveX, QDMulDouble(stepXQD, Min(jx1, jx2) - ixmax * 0.5));
+            im_top    := QDAdd(MoveY, QDMulDouble(stepYQD, Min(jy1, jy2) - iymax * 0.5));
+            re_right  := QDAdd(MoveX, QDMulDouble(stepXQD, Max(jx1, jx2) - ixmax * 0.5));
+            im_bottom := QDAdd(MoveY, QDMulDouble(stepYQD, Max(jy1, jy2) - iymax * 0.5));
 
-            MoveX := DDDivDouble(DDAdd(re_left, re_right), 2.0);
-            MoveY := DDDivDouble(DDAdd(im_top, im_bottom), 2.0);
+            MoveX := QDDivDouble(QDAdd(re_left, re_right), 2.0);
+            MoveY := QDDivDouble(QDAdd(im_top, im_bottom), 2.0);
 
-            zoom_x := DDFromDouble(zoomVal * ixmax / Abs(jx2 - jx1));
-            zoom_y := DDFromDouble(zoomVal * iymax / Abs(jy2 - jy1));
-            newZoomVal := Min(DDToDouble(zoom_x), DDToDouble(zoom_y)) * 0.95;
-            zoom := DDFromDouble(newZoomVal);
+            zoom_x := QDFromDouble(zoomVal * ixmax / Abs(jx2 - jx1));
+            zoom_y := QDFromDouble(zoomVal * iymax / Abs(jy2 - jy1));
+            newZoomVal := Min(QDToDouble(zoom_x), QDToDouble(zoom_y)) * 0.95;
+            zoom := QDFromDouble(newZoomVal);
 
             UpdateInfo();
             BitBtn2Click(Nil);
@@ -2187,12 +2258,10 @@ begin
       begin
         if Form1.MouseDownFromMandelbrot then
         begin
-          // Ignore the MouseUp triggered by the right-click that started on MandelbrotImage
           Form1.MouseDownFromMandelbrot := False;
         end
         else
         begin
-          // Right-clicking directly on JuliaImage switches back to Mandelbrot
           JuliaSync := False;
           RadioGroup1.ItemIndex := 0;
           UpdateInfo();
@@ -2207,7 +2276,6 @@ begin
       end;
   end;
 end;
-
 
 procedure TForm1.JuliaImageResize(Sender: TObject);
 begin
@@ -2258,19 +2326,19 @@ begin
 
   if Panel4.Visible then
   begin
-    Panel3.Width := 382;
-    SpeedButton2.Left := 345;
-    SpeedButton2.ImageIndex := 1;
-    SpeedButton2.Hint := 'Hide Control Panel';
+  Panel3.Width := 382;
+  SpeedButton2.Left := 345;
+  SpeedButton2.ImageIndex := 1;
+  SpeedButton2.Hint := 'Hide Control Panel';
   end
   else
   begin
-    Panel3.Width := 50;
-    SpeedButton2.Left := 10;
-    SpeedButton2.ImageIndex := 0;
-    SpeedButton2.Hint := 'Show Control Panel';
+  Panel3.Width := 50;
+  SpeedButton2.Left := 10;
+  SpeedButton2.ImageIndex := 0;
+  SpeedButton2.Hint := 'Show Control Panel';
   end;
-end;
+  end;
 procedure TForm1.Timer1Timer(Sender: TObject);
 var
   i, pos, doneRows, totalRows: integer;
@@ -2383,9 +2451,9 @@ begin
       UpdateDefaultParameters()
     else
     begin
-      zoom := DDFromDouble(1.0);
-      moveX := DDFromDouble(0.0);
-      moveY := DDFromDouble(0.0);
+      zoom := QDFromDouble(1.0);
+      moveX := QDFromDouble(0.0);
+      moveY := QDFromDouble(0.0);
     end;
     UpdateInfo();
   end;
@@ -2408,7 +2476,6 @@ begin
   RenderBitmap.PixelFormat := pf24bit;
   RenderBitmap.SetSize(targetW, targetH);
 
-  // Pre-resolve every ScanLine pointer on the main thread before starting workers
   SetLength(RowPointers, targetH);
   for i := 0 to targetH - 1 do
     RowPointers[i] := PBGR(RenderBitmap.ScanLine[i]);
@@ -2462,9 +2529,8 @@ begin
         MP.Fixmax := targetW;
         MP.Fiymax := targetH;
 
-        // Precompute 128-bit center reference orbit + Series Approximation on deep zooms
         if targetW > 0 then
-          pixelW := Abs(DDToDouble(DDSub(Form1.cxmax, Form1.cxmin))) / targetW
+          pixelW := Abs(QDToDouble(QDSub(Form1.cxmax, Form1.cxmin))) / targetW
         else
           pixelW := 1.0;
 
@@ -2478,7 +2544,6 @@ begin
       end;
   end;
 end;
-
 
 procedure TForm1.BitBtn3Click(Sender: TObject);
 var
@@ -2496,13 +2561,13 @@ begin
       SaveDialog1.FileName := 'Mandelbrot Set with ' +
         Edit1.Text +
         ' iterations, at viewport [( ' +
-        FloatToStrF(DDToDouble(cxminabs), ffnumber, 2, 2) +
+        FloatToStrF(QDToDouble(cxminabs), ffnumber, 2, 2) +
         ' , ' +
-        FloatToStrF(DDToDouble(cyminabs), ffnumber, 2, 2) +
+        FloatToStrF(QDToDouble(cyminabs), ffnumber, 2, 2) +
         ' ) , ( ' +
-        FloatToStrF(DDToDouble(cxmaxabs), ffnumber, 2, 2) +
+        FloatToStrF(QDToDouble(cxmaxabs), ffnumber, 2, 2) +
         ' , ' +
-        FloatToStrF(DDToDouble(cymaxabs), ffnumber, 2, 2) +
+        FloatToStrF(QDToDouble(cymaxabs), ffnumber, 2, 2) +
         ' )] ';
       Label31.Caption := 'Rendering Mandelbrot set: 0%';
     end
@@ -2511,15 +2576,15 @@ begin
       SaveDialog1.FileName := 'Julia Set with ' +
         Edit1.Text +
         ' iterations, c =  [( ' +
-        FloatToStrF(DDToDouble(jcx), ffnumber, 2, 2) +
+        FloatToStrF(QDToDouble(jcx), ffnumber, 2, 2) +
         ' , ' +
-        FloatToStrF(DDToDouble(jcy), ffnumber, 2, 2) +
+        FloatToStrF(QDToDouble(jcy), ffnumber, 2, 2) +
         ' ) , Pan ( ' +
-        FloatToStrF(DDToDouble(MoveX), ffnumber, 2, 2) +
+        FloatToStrF(QDToDouble(MoveX), ffnumber, 2, 2) +
         ' , ' +
-        FloatToStrF(DDToDouble(MoveY), ffnumber, 2, 2) +
+        FloatToStrF(QDToDouble(MoveY), ffnumber, 2, 2) +
         ' )], Zoom = ' +
-        FloatToStrF(DDToDouble(zoom), ffnumber, 2, 2);
+        FloatToStrF(QDToDouble(zoom), ffnumber, 2, 2);
       Label31.Caption := 'Rendering Julia set: 0%';
     end;
 
@@ -2593,68 +2658,54 @@ begin
               else
                 Jpg.Assign(JuliaImage.Picture.Graphic);
               Jpg.CompressionQuality := 100;
-              Jpg.SaveToFile(SaveDialog1.FileName);
-            end;
-        end;
-      end;
-
-      MessageBox(0, PChar('The file ' + SaveDialog1.FileName + ' was created.'), PChar('Image saved'), MB_ICONINFORMATION);
-    end;
-  finally
-    Jpg.Free;
-    Saving := False;
-    EnableAllControls;
-  end;
+Jpg.SaveToFile(SaveDialog1.FileName);
 end;
-
-procedure TForm1.MSSAACheckBoxChange(Sender: TObject);
-begin
-
 end;
-
+end;
+MessageBox(0, PChar('The file ' + SaveDialog1.FileName + ' was created.'), PChar('Image saved'), MB_ICONINFORMATION);
+end;
+finally
+Jpg.Free;
+Saving := False;
+EnableAllControls;
+end;
+end;
 procedure TForm1.Edit1Change(Sender: TObject);
 var
-  val: integer;
+val: integer;
 begin
-  if Edit1.Text = '' then
-  begin
-    Edit1.Text := '1';
-    Edit1.SelectAll;
-    Exit;
-  end;
-
-  if not TryStrToInt(Edit1.Text, val) then
-  begin
-    Edit1.Text := '200';
-    Exit;
-  end;
-
-  if val < 1 then
-  begin
-    Edit1.Text := '1';
-    val := 1;
-  end
-  else if val > 10000000 then
-  begin
-    Edit1.Text := '10000000';
-    val := 10000000;
-  end;
-
-  case val of
-    0..5000: Edit1.Font.Color := clGreen;
-    5001..10000: Edit1.Font.Color := clTeal;
-    10001..20000: Edit1.Font.Color := clMaroon;
-    20001..100000000: Edit1.Font.Color := clRed;
-  end;
+if Edit1.Text = '' then
+begin
+Edit1.Text := '1';
+Edit1.SelectAll;
+Exit;
 end;
-
+if not TryStrToInt(Edit1.Text, val) then
+begin
+Edit1.Text := '200';
+Exit;
+end;
+if val < 1 then
+begin
+Edit1.Text := '1';
+val := 1;
+end
+else if val > 10000000 then
+begin
+Edit1.Text := '10000000';
+val := 10000000;
+end;
+case val of
+0..5000: Edit1.Font.Color := clGreen;
+5001..10000: Edit1.Font.Color := clTeal;
+10001..20000: Edit1.Font.Color := clMaroon;
+20001..100000000: Edit1.Font.Color := clRed;
+end;
+end;
 procedure TForm1.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
-  Timer1.Enabled := False;
-  CleanupThreads;
-  CanClose := True;
+Timer1.Enabled := False;
+CleanupThreads;
+CanClose := True;
 end;
-
 end.
-
-
