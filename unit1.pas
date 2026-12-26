@@ -44,6 +44,7 @@ type
     Fiymax:        int64;
     SaveZoom:      integer;
     Pallette:      integer;
+    PhaseOffset:   integer;
     MaxIterations: integer;
     SSAA:          Boolean;
   end;
@@ -60,8 +61,10 @@ type
     MoveY:          TQDouble;
     jmaxiterations: integer;
     Pallette:       integer;
+    PhaseOffset:    integer;
     SSAA:           Boolean;
   end;
+
   { TMyMandelbrotThread }
 
   TMyMandelbrotThread = class(TThread)
@@ -92,6 +95,8 @@ type
     property ThreadNumber:    integer  read fThreadNumber             write fThreadNumber;
     property ForceTerminate:  boolean  read fForceTerminate           write fForceTerminate;
     property ProgressPercent: integer  read fProgressPercent;
+    property PhaseOffset:     integer  read fMInitParam.PhaseOffset   write fMInitParam.PhaseOffset;
+
   end;
 
   { TMyJuliaThread }
@@ -125,6 +130,7 @@ type
     property ThreadNumber:    integer  read fThreadNumber              write fThreadNumber;
     property ForceTerminate:  boolean  read fForceTerminate            write fForceTerminate;
     property ProgressPercent: integer  read fProgressPercent;
+    property PhaseOffset:     integer  read fJInitParam.PhaseOffset    write fJInitParam.PhaseOffset;
   end;
   { TForm1 }
 
@@ -195,6 +201,7 @@ type
     SpeedButton1: TSpeedButton;
     SpeedButton2: TSpeedButton;
     Timer1: TTimer;
+    PaletteTrackBar: TTrackBar;
     UpDown1: TUpDown;
     procedure BitBtn2Click(Sender: TObject);
     procedure BitBtn3Click(Sender: TObject);
@@ -214,6 +221,7 @@ type
       Shift: TShiftState; X, Y: Integer);
     procedure JuliaImageResize(Sender: TObject);
     procedure Label32Click(Sender: TObject);
+    procedure PaletteTrackBarChange(Sender: TObject);
     procedure RadioGroup1SelectionChanged(Sender: TObject);
     procedure RadioGroup2SelectionChanged(Sender: TObject);
     procedure SaveDialog1TypeChange(Sender: TObject);
@@ -252,6 +260,11 @@ type
     re_right, im_bottom: TQDouble;
     zoom_x, zoom_y: TQDouble;
     Pallette: integer;
+    IterBuffer: array of Integer;
+    IterBufWidth, IterBufHeight: Integer;
+    IterBufMaxIter: Integer;
+    IterBufIsMandelbrot: Boolean;
+
 
     CompletedRows: integer;
     ActiveRenderThreads: integer;
@@ -266,6 +279,7 @@ type
     procedure CleanupThreads;
     procedure DisableAllControls;
     procedure EnableAllControls;
+    procedure RecolorActiveFractal;
   public
   end;
 
@@ -563,9 +577,9 @@ begin
 end;
 { Palette Lookup Table Builder }
 
-function BuildPaletteLUT(MaxIter, PaletteIndex: Integer): TBGRPalette;
+function BuildPaletteLUT(MaxIter, PaletteIndex: Integer; PhaseOffset: Integer = 0): TBGRPalette;
 var
-  k: Integer;
+  k, shiftedK: Integer;
   t, angle: Double;
   r, g, b: Byte;
 begin
@@ -574,19 +588,20 @@ begin
 
   for k := 0 to MaxIter - 1 do
   begin
-    t := (k mod 256) / 255.0;
-    angle := 2.0 * Pi * (k / 64.0);
+    shiftedK := k + PhaseOffset;
+    t := (shiftedK mod 256) / 255.0;
+    angle := 2.0 * Pi * (shiftedK / 64.0);
 
     case PaletteIndex of
-      1:
+      1: // Palette 1: Classic Blue / Cyan / Gold
         begin
           r := Round(127.5 * (1.0 + Cos(angle + 3.0)));
           g := Round(127.5 * (1.0 + Cos(angle + 1.5)));
           b := Round(127.5 * (1.0 + Cos(angle + 0.0)));
         end;
-      2:
+      2: // Palette 2: Inferno / Fire
         begin
-          t := (k mod 128) / 127.0;
+          t := (shiftedK mod 128) / 127.0;
           if t < 0.33 then
           begin
             r := Round(255 * (t / 0.33));
@@ -606,13 +621,13 @@ begin
             b := Round(255 * ((t - 0.66) / 0.34));
           end;
         end;
-      3:
+      3: // Palette 3: Emerald & Gold
         begin
           r := Round(127.5 * (1.0 + Sin(angle + 4.2)));
           g := Round(127.5 * (1.0 + Sin(angle + 0.5)));
           b := Round(127.5 * (1.0 + Sin(angle + 2.4)));
         end;
-      else
+      else // Palette 4: Smooth Grayscale
         begin
           r := Round(255.0 * t);
           g := r;
@@ -625,10 +640,12 @@ begin
     Result[k].B := b;
   end;
 
+  // Interior of the set (did not diverge) = Pure Black
   Result[MaxIter].R := 0;
   Result[MaxIter].G := 0;
   Result[MaxIter].B := 0;
 end;
+
 
 { Perturbation Theory + Series Approximation (256-Bit Reference Orbit) }
 
@@ -982,6 +999,8 @@ begin
   Self.MaxIterations    := MInitRecord.MaxIterations;
   Self.Pallette         := MInitRecord.Pallette;
   Self.SSAA             := MInitRecord.SSAA;
+  Self.Pallette         := MInitRecord.Pallette;
+  Self.PhaseOffset      := MInitRecord.PhaseOffset;
   Self.ThreadNumber     := ParamThreadNumber;
   Self.fForceTerminate  := False;
   Self.fProgressPercent := 0;
@@ -1064,6 +1083,8 @@ var
   subIdx, k            : integer;
   chunkHeight          : int64;
   totalSteps           : int64;
+  rowOffset            : int64;
+  saveIter             : Boolean;
   cx, cy               : Double;
   subCx, subCy         : Double;
   cy2, dx, q           : Double;
@@ -1101,7 +1122,8 @@ begin
   end;
 
   maxiteration := Self.MaxIterations;
-  LUT := BuildPaletteLUT(maxiteration, Self.Pallette);
+  LUT := BuildPaletteLUT(maxiteration, Self.Pallette, Self.PhaseOffset);
+  saveIter := (not Form1.Saving) and (Length(Form1.IterBuffer) = Self.Fixmax * Self.Fiymax);
 
   pixelwidthQD  := QDDivDouble(QDSub(Self.Fcxmax, Self.Fcxmin), Self.Fixmax);
   pixelheightQD := QDDivDouble(QDSub(Self.Fcymax, Self.Fcymin), Self.Fiymax);
@@ -1129,6 +1151,7 @@ begin
       cy2 := cy * cy;
 
       rowPtr := Form1.RowPointers[localiy];
+      rowOffset := localiy * Self.Fixmax;
       localix := 0;
 
       while localix <= Self.Fixmax - 4 do
@@ -1157,6 +1180,13 @@ begin
           rowPtr[localix + 1] := LUT[maxiteration];
           rowPtr[localix + 2] := LUT[maxiteration];
           rowPtr[localix + 3] := LUT[maxiteration];
+          if saveIter then
+          begin
+            Form1.IterBuffer[rowOffset + localix]     := maxiteration;
+            Form1.IterBuffer[rowOffset + localix + 1] := maxiteration;
+            Form1.IterBuffer[rowOffset + localix + 2] := maxiteration;
+            Form1.IterBuffer[rowOffset + localix + 3] := maxiteration;
+          end;
         end
         else
         begin
@@ -1165,6 +1195,13 @@ begin
           rowPtr[localix + 1] := LUT[iters4[1]];
           rowPtr[localix + 2] := LUT[iters4[2]];
           rowPtr[localix + 3] := LUT[iters4[3]];
+          if saveIter then
+          begin
+            Form1.IterBuffer[rowOffset + localix]     := iters4[0];
+            Form1.IterBuffer[rowOffset + localix + 1] := iters4[1];
+            Form1.IterBuffer[rowOffset + localix + 2] := iters4[2];
+            Form1.IterBuffer[rowOffset + localix + 3] := iters4[3];
+          end;
         end;
 
         Inc(localix, 4);
@@ -1200,6 +1237,8 @@ begin
         end;
 
         rowPtr[localix] := LUT[iteration];
+        if saveIter then
+          Form1.IterBuffer[rowOffset + localix] := iteration;
         Inc(localix);
       end;
 
@@ -1295,10 +1334,10 @@ begin
         end;
 
         InterlockedExchange(fProgressPercent, (100 * (chunkHeight + (localiy - Self.fmyiymin + 1))) div totalSteps);
-        InterlockedIncrement(Form1.CompletedRows);
-        end;
-        end;
-        end
+ InterlockedIncrement(Form1.CompletedRows);
+end;
+end;
+end
   else
   begin
     for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
@@ -1307,6 +1346,7 @@ begin
 
       cyQD := QDAdd(Self.Fcymin, QDMulDouble(pixelheightQD, localiy));
       rowPtr := Form1.RowPointers[localiy];
+      rowOffset := localiy * Self.Fixmax;
 
       for localix := 0 to Self.Fixmax - 1 do
       begin
@@ -1315,6 +1355,8 @@ begin
         cxQD := QDAdd(Self.Fcxmin, QDMulDouble(pixelwidthQD, localix));
         iteration := EvalDeepPoint(cxQD, cyQD, maxiteration);
         rowPtr[localix] := LUT[iteration];
+        if saveIter then
+          Form1.IterBuffer[rowOffset + localix] := iteration;
       end;
 
       InterlockedExchange(fProgressPercent, (100 * (localiy - Self.fmyiymin + 1)) div totalSteps);
@@ -1412,6 +1454,8 @@ begin
   Self.SSAA             := JInitRecord.SSAA;
   Self.Fixmax           := JInitRecord.Fixmax;
   Self.Fiymax           := JInitRecord.Fiymax;
+  Self.Pallette           := JInitRecord.Pallette;
+  Self.PhaseOffset        := JInitRecord.PhaseOffset;
   Self.ThreadNumber     := ParamThreadNumber;
   Self.fForceTerminate  := False;
   Self.fProgressPercent := 0;
@@ -1451,6 +1495,8 @@ var
   x, y, subIdx         : integer;
   chunkHeight          : int64;
   totalSteps           : int64;
+  rowOffset            : int64;
+  saveIter             : Boolean;
   i                    : integer;
   rowPtr, prevRow, nextRow: PBGR;
   edgeMask             : array of Boolean;
@@ -1491,7 +1537,8 @@ begin
   useHighPrec := (Abs(invHalfZoomX) < 1e-12) or (Abs(invHalfZoomY) < 1e-12) or
                  (Abs(Self.jcx.x1) > 0.0) or (Abs(Self.jcy.x1) > 0.0);
 
-  LUT := BuildPaletteLUT(Self.jmaxiterations, Self.Pallette);
+  LUT := BuildPaletteLUT(Self.jmaxiterations, Self.Pallette, Self.PhaseOffset);
+  saveIter := (not Form1.Saving) and (Length(Form1.IterBuffer) = Self.Fixmax * Self.Fiymax);
 
   if Self.SSAA then
   begin
@@ -1513,6 +1560,7 @@ begin
       if Self.fForceTerminate then Exit;
 
       rowPtr := Form1.RowPointers[y];
+      rowOffset := y * Self.Fixmax;
 
       for x := 0 to Self.Fixmax - 1 do
       begin
@@ -1531,6 +1579,8 @@ begin
         end;
 
         rowPtr[x] := LUT[i];
+        if saveIter then
+          Form1.IterBuffer[rowOffset + x] := i;
       end;
 
       InterlockedExchange(fProgressPercent, (100 * (y - Self.fmyiymin + 1)) div totalSteps);
@@ -1605,6 +1655,7 @@ begin
       if Self.fForceTerminate then Exit;
 
       rowPtr := Form1.RowPointers[y];
+      rowOffset := y * Self.Fixmax;
 
       for x := 0 to Self.Fixmax - 1 do
       begin
@@ -1626,6 +1677,8 @@ begin
         end;
 
         rowPtr[x] := LUT[i];
+        if saveIter then
+          Form1.IterBuffer[rowOffset + x] := i;
       end;
 
       InterlockedExchange(fProgressPercent, (100 * (y - Self.fmyiymin + 1)) div totalSteps);
@@ -1698,6 +1751,7 @@ begin
   if not Self.fForceTerminate then
     Self.Synchronize(@ThreadFinished);
 end;
+
 { TForm1 }
 
 procedure TForm1.CleanupThreads;
@@ -2288,6 +2342,7 @@ procedure TForm1.Label32Click(Sender: TObject);
 begin
 end;
 
+
 procedure TForm1.RadioGroup1SelectionChanged(Sender: TObject);
 begin
   case RadioGroup1.ItemIndex of
@@ -2304,10 +2359,7 @@ begin
   end;
 end;
 
-procedure TForm1.RadioGroup2SelectionChanged(Sender: TObject);
-begin
-  Form1.Pallette := RadioGroup2.ItemIndex + 1;
-end;
+
 
 procedure TForm1.SaveDialog1TypeChange(Sender: TObject);
 var
@@ -2432,6 +2484,59 @@ begin
   end;
 end;
 
+procedure TForm1.RecolorActiveFractal;
+var
+  LUT: TBGRPalette;
+  Bmp: TBitmap;
+  x, y, idx, iter: Integer;
+  rowPtr: PBGR;
+begin
+  if not ThreadsDone then Exit;
+  if (IterBufWidth <= 0) or (IterBufHeight <= 0) then Exit;
+  if Length(IterBuffer) <> IterBufWidth * IterBufHeight then Exit;
+  if IterBufIsMandelbrot <> (RadioGroup1.ItemIndex = 0) then Exit;
+
+  LUT := BuildPaletteLUT(IterBufMaxIter, Pallette, PaletteTrackBar.Position);
+
+  Bmp := TBitmap.Create;
+  try
+    Bmp.PixelFormat := pf24bit;
+    Bmp.SetSize(IterBufWidth, IterBufHeight);
+
+    idx := 0;
+    for y := 0 to IterBufHeight - 1 do
+    begin
+      rowPtr := PBGR(Bmp.ScanLine[y]);
+      for x := 0 to IterBufWidth - 1 do
+      begin
+        iter := IterBuffer[idx];
+        if iter < 0 then iter := 0
+        else if iter > IterBufMaxIter then iter := IterBufMaxIter;
+        rowPtr[x] := LUT[iter];
+        Inc(idx);
+      end;
+    end;
+
+    if IterBufIsMandelbrot then
+      MandelbrotImage.Picture.Bitmap.Assign(Bmp)
+    else
+      JuliaImage.Picture.Bitmap.Assign(Bmp);
+  finally
+    Bmp.Free;
+  end;
+end;
+
+procedure TForm1.PaletteTrackBarChange(Sender: TObject);
+begin
+  RecolorActiveFractal;
+end;
+
+procedure TForm1.RadioGroup2SelectionChanged(Sender: TObject);
+begin
+  Form1.Pallette := RadioGroup2.ItemIndex + 1;
+  RecolorActiveFractal;
+end;
+
 procedure TForm1.BitBtn2Click(Sender: TObject);
 var
   i: integer;
@@ -2480,6 +2585,15 @@ begin
   for i := 0 to targetH - 1 do
     RowPointers[i] := PBGR(RenderBitmap.ScanLine[i]);
 
+  if not Form1.Saving then
+  begin
+    IterBufWidth := targetW;
+    IterBufHeight := targetH;
+    IterBufMaxIter := StrToIntDef(Form1.Edit1.Text, 200);
+    IterBufIsMandelbrot := (RadioGroup1.ItemIndex = 0);
+    SetLength(IterBuffer, targetW * targetH);
+  end;
+
   case RadioGroup1.ItemIndex of
     1:
       begin
@@ -2500,6 +2614,7 @@ begin
         JP.MoveY := Form1.moveY;
         JP.jmaxiterations := StrToIntDef(Form1.Edit1.Text, 200);
         JP.Pallette := Form1.Pallette;
+        JP.PhaseOffset := Form1.PaletteTrackBar.Position;
         JP.SSAA := Form1.JSSAACheckBox1.Checked;
         JP.Fixmax := targetW;
         JP.Fiymax := targetH;
@@ -2525,6 +2640,7 @@ begin
         MP.MaxIterations := StrToIntDef(Form1.Edit1.Text, 200);
         MP.SaveZoom := Form1.ASaveZoom;
         MP.Pallette := Form1.Pallette;
+        MP.PhaseOffset := Form1.PaletteTrackBar.Position;
         MP.SSAA := Form1.MSSAACheckBox.Checked;
         MP.Fixmax := targetW;
         MP.Fiymax := targetH;
@@ -2544,6 +2660,7 @@ begin
       end;
   end;
 end;
+
 
 procedure TForm1.BitBtn3Click(Sender: TObject);
 var

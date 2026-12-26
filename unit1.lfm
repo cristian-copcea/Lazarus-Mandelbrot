@@ -2136,6 +2136,21 @@ object Form1: TForm1
           Width = 48
           Caption = 'Hide'
         end
+        object PaletteTrackBar: TTrackBar
+          Left = 13
+          Height = 17
+          Hint = 'Shift palette color phase in real time'
+          Top = 157
+          Width = 225
+          Frequency = 16
+          Max = 255
+          Position = 0
+          ShowSelRange = False
+          OnChange = PaletteTrackBarChange
+          ParentShowHint = False
+          ShowHint = True
+          TabOrder = 6
+        end
       end
       object Panel7: TPanel
         Left = 2
