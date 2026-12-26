@@ -13,6 +13,20 @@ type
   TDDouble = record
     hi, lo: Double;
   end;
+   TComplexD = record
+    re, im: Double;
+  end;
+  TDouble4 = array[0..3] of Double;
+  TInt4    = array[0..3] of Integer;
+  TPerturbData = record
+    Active: Boolean;
+    RefC_Re, RefC_Im: TDDouble;
+    RefOrbit: array of TComplexD; // Z_n = (X_n, Y_n) in hardware Double
+    RefMag2: array of Double;     // |Z_n|^2 for fast Pauldelbrot glitch detection
+    MaxRefIter: Integer;          // Number of valid steps in RefOrbit
+    SkipIter: Integer;            // Iterations skipped via Series Approximation
+    SkipA, SkipB, SkipC: TComplexD; // Taylor series coefficients at SkipIter
+  end;
 
   TBGR = packed record
     B, G, R: Byte;
@@ -151,7 +165,7 @@ type
     JX2Label: TLabel;
     Label31: TLabel;
     Label32: TLabel;
-    MSSAACheckBox1: TCheckBox;
+    JSSAACheckBox1: TCheckBox;
     MZoomLabel: TLabel;
     JDivergenceLabel: TLabel;
     Label35: TLabel;
@@ -185,6 +199,7 @@ type
     SpeedButton2: TSpeedButton;
     Timer1: TTimer;
     UpDown1: TUpDown;
+
     procedure BitBtn2Click(Sender: TObject);
     procedure BitBtn3Click(Sender: TObject);
     procedure MSSAACheckBoxChange(Sender: TObject);
@@ -251,6 +266,7 @@ type
     ActiveRenderThreads: integer;      // atomic count of threads still running
     RenderBitmap: TBitmap;             // single shared pf24bit buffer
     RowPointers: array of PBGR;        // pre-resolved ScanLine pointers (100% thread-safe)
+    PerturbData: TPerturbData;         // reference orbit + series approximation for deep zooms
 
     procedure UpdateInfo();
     procedure UpdateInfoNonCommitted(const acx1, acx2, acy1, acy2: TDDouble);
@@ -393,6 +409,250 @@ begin
   Result := FloatToStrF(a.hi, ffNumber, 2, 16) + ' (lo=' + FloatToStrF(a.lo, ffExponent, 4, 2) + ')';
 end;
 
+function CMul(const a, b: TComplexD): TComplexD; inline;
+begin
+  Result.re := a.re * b.re - a.im * b.im;
+  Result.im := a.re * b.im + a.im * b.re;
+end;
+
+function CAdd(const a, b: TComplexD): TComplexD; inline;
+begin
+  Result.re := a.re + b.re;
+  Result.im := a.im + b.im;
+end;
+
+function CMag2(const a: TComplexD): Double; inline;
+begin
+  Result := a.re * a.re + a.im * a.im;
+end;
+
+// Computes the 128-bit center reference orbit + 3-term Series Approximation once per frame
+procedure BuildMandelbrotPerturbationData(
+  const cxmin, cxmax, cymin, cymax: TDDouble;
+  MaxIter: Integer;
+  out PData: TPerturbData);
+var
+  zxDD, zyDD, zx2DD, zy2DD: TDDouble;
+  zCur, twoZ, A, B, C, nextA, nextB, nextC, A2, AB: TComplexD;
+  halfW, halfH, maxDeltaR, maxDeltaR2, maxDeltaR3: Double;
+  magA, magC: Double;
+  n: Integer;
+  seriesValid: Boolean;
+begin
+  PData.Active := True;
+  PData.RefC_Re := DDDivDouble(DDAdd(cxmin, cxmax), 2.0);
+  PData.RefC_Im := DDDivDouble(DDAdd(cymin, cymax), 2.0);
+
+  // Maximum corner delta radius from screen center
+  halfW := Abs(DDToDouble(DDSub(cxmax, cxmin))) * 0.5;
+  halfH := Abs(DDToDouble(DDSub(cymax, cymin))) * 0.5;
+  maxDeltaR := Sqrt(halfW * halfW + halfH * halfH);
+  maxDeltaR2 := maxDeltaR * maxDeltaR;
+  maxDeltaR3 := maxDeltaR2 * maxDeltaR;
+
+  SetLength(PData.RefOrbit, MaxIter + 1);
+  SetLength(PData.RefMag2, MaxIter + 1);
+
+  zxDD  := DDFromDouble(0.0);
+  zyDD  := DDFromDouble(0.0);
+  zx2DD := DDFromDouble(0.0);
+  zy2DD := DDFromDouble(0.0);
+
+  A.re := 0.0; A.im := 0.0;
+  B.re := 0.0; B.im := 0.0;
+  C.re := 0.0; C.im := 0.0;
+
+  PData.SkipIter := 0;
+  PData.SkipA := A;
+  PData.SkipB := B;
+  PData.SkipC := C;
+  seriesValid := True;
+
+  n := 0;
+  while (n < MaxIter) and ((zx2DD.hi + zy2DD.hi) < 256.0) do
+  begin
+    zCur.re := DDToDouble(zxDD);
+    zCur.im := DDToDouble(zyDD);
+    PData.RefOrbit[n] := zCur;
+    PData.RefMag2[n]  := zCur.re * zCur.re + zCur.im * zCur.im;
+
+    // Advance 3-term Series Approximation coefficients while truncation error < 1e-3
+    if seriesValid and (n < MaxIter - 2) then
+    begin
+      twoZ.re := 2.0 * zCur.re;
+      twoZ.im := 2.0 * zCur.im;
+
+      // A_{n+1} = 2 * Z_n * A_n + 1
+      nextA := CMul(twoZ, A);
+      nextA.re := nextA.re + 1.0;
+
+      // B_{n+1} = 2 * Z_n * B_n + A_n^2
+      A2 := CMul(A, A);
+      nextB := CAdd(CMul(twoZ, B), A2);
+
+      // C_{n+1} = 2 * Z_n * C_n + 2 * A_n * B_n
+      AB := CMul(A, B);
+      AB.re := 2.0 * AB.re;
+      AB.im := 2.0 * AB.im;
+      nextC := CAdd(CMul(twoZ, C), AB);
+
+      if n >= 4 then
+      begin
+        magA := Sqrt(CMag2(nextA)) * maxDeltaR;
+        magC := Sqrt(CMag2(nextC)) * maxDeltaR3;
+        if (magA > 0.0) and (magC < magA * 1e-3) and (magA < 1.0) then
+        begin
+          A := nextA;
+          B := nextB;
+          C := nextC;
+          PData.SkipIter := n + 1;
+          PData.SkipA := A;
+          PData.SkipB := B;
+          PData.SkipC := C;
+        end
+        else
+          seriesValid := False;
+      end
+      else
+      begin
+        A := nextA;
+        B := nextB;
+        C := nextC;
+      end;
+    end;
+
+    // Advance 128-bit reference orbit: Z_{n+1} = Z_n^2 + C_0
+    zyDD  := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), PData.RefC_Im);
+    zxDD  := DDAdd(DDSub(zx2DD, zy2DD), PData.RefC_Re);
+    zx2DD := DDSqr(zxDD);
+    zy2DD := DDSqr(zyDD);
+    Inc(n);
+  end;
+
+  zCur.re := DDToDouble(zxDD);
+  zCur.im := DDToDouble(zyDD);
+  PData.RefOrbit[n] := zCur;
+  PData.RefMag2[n]  := zCur.re * zCur.re + zCur.im * zCur.im;
+  PData.MaxRefIter  := n;
+end;
+
+// Evaluates a single Mandelbrot pixel via Perturbation + Series Approximation.
+// Returns iteration count (0..MaxIter), or -1 if glitch/rebasing requires 128-bit fallback.
+function EvalMandelbrotPerturb(
+  const PData: TPerturbData;
+  dcRe, dcIm: Double;
+  MaxIter: Integer): Integer; inline;
+const
+  GLITCH_TOL = 1e-6;
+var
+  dc, d2, d3, dz, zRef, zFull: TComplexD;
+  dzRe, dzIm, nextDzRe, nextDzIm: Double;
+  fullRe, fullIm, fullMag2, refMag2: Double;
+  iter, maxRef: Integer;
+begin
+  dc.re := dcRe;
+  dc.im := dcIm;
+
+  // Evaluate initial delta at SkipIter: dz = A*dc + B*dc^2 + C*dc^3
+  if PData.SkipIter > 0 then
+  begin
+    d2 := CMul(dc, dc);
+    d3 := CMul(d2, dc);
+    dz.re := (PData.SkipA.re * dc.re - PData.SkipA.im * dc.im) +
+             (PData.SkipB.re * d2.re - PData.SkipB.im * d2.im) +
+             (PData.SkipC.re * d3.re - PData.SkipC.im * d3.im);
+    dz.im := (PData.SkipA.re * dc.im + PData.SkipA.im * dc.re) +
+             (PData.SkipB.re * d2.im + PData.SkipB.im * d2.re) +
+             (PData.SkipC.re * d3.im + PData.SkipC.im * d3.re);
+    dzRe := dz.re;
+    dzIm := dz.im;
+    iter := PData.SkipIter;
+  end
+  else
+  begin
+    dzRe := 0.0;
+    dzIm := 0.0;
+    iter := 0;
+  end;
+
+  maxRef := PData.MaxRefIter;
+
+  while iter < MaxIter do
+  begin
+    if iter > maxRef then
+      Exit(-1); // Reference orbit escaped early; fall back to 128-bit for this pixel
+
+    zRef := PData.RefOrbit[iter];
+    fullRe := zRef.re + dzRe;
+    fullIm := zRef.im + dzIm;
+    fullMag2 := fullRe * fullRe + fullIm * fullIm;
+
+    // Escape check (|Z_n + dz_n|^2 >= 4.0)
+    if fullMag2 >= 4.0 then
+      Exit(iter);
+
+    // Pauldelbrot glitch check: |Z_n + dz_n|^2 < 1e-6 * |Z_n|^2
+    refMag2 := PData.RefMag2[iter];
+    if (refMag2 > 1e-12) and (fullMag2 < refMag2 * GLITCH_TOL) then
+      Exit(-1);
+
+    // Perturbation step in native 64-bit Double:
+    // dz_{n+1} = 2 * Z_n * dz_n + dz_n^2 + dc
+    nextDzRe := 2.0 * (zRef.re * dzRe - zRef.im * dzIm) + (dzRe * dzRe - dzIm * dzIm) + dcRe;
+    nextDzIm := 2.0 * (zRef.re * dzIm + zRef.im * dzRe) + (2.0 * dzRe * dzIm) + dcIm;
+    dzRe := nextDzRe;
+    dzIm := nextDzIm;
+
+    Inc(iter);
+  end;
+
+  Result := MaxIter;
+end;
+procedure Mandelbrot4xPascal(const cx4: TDouble4; cy: Double; MaxIter: Integer; out iters4: TInt4); inline;
+var
+  zx, zy, zx2, zy2, mag2: TDouble4;
+  active: array[0..3] of Boolean;
+  k, iter: Integer;
+  anyActive: Boolean;
+begin
+  for k := 0 to 3 do
+  begin
+    zx[k] := 0.0;
+    zy[k] := 0.0;
+    zx2[k] := 0.0;
+    zy2[k] := 0.0;
+    iters4[k] := 0;
+    active[k] := True;
+  end;
+
+  iter := 0;
+  while iter < MaxIter do
+  begin
+    anyActive := False;
+    for k := 0 to 3 do
+    begin
+      if active[k] then
+      begin
+        mag2[k] := zx2[k] + zy2[k];
+        if mag2[k] < 4.0 then
+        begin
+          zy[k]  := 2.0 * zx[k] * zy[k] + cy;
+          zx[k]  := zx2[k] - zy2[k] + cx4[k];
+          zx2[k] := zx[k] * zx[k];
+          zy2[k] := zy[k] * zy[k];
+          Inc(iters4[k]);
+          anyActive := True;
+        end
+        else
+          active[k] := False;
+      end;
+    end;
+
+    if not anyActive then
+      Break;
+    Inc(iter);
+  end;
+end;
 { Palette Lookup Table Builder }
 
 function BuildPaletteLUT(MaxIter, PaletteIndex: Integer): TBGRPalette;
@@ -620,9 +880,56 @@ const
     Result := (A.B = B.B) and (A.G = B.G) and (A.R = B.R);
   end;
 
+  function EvalDeepPoint(const cxDD, cyDD: TDDouble; maxIter: Integer): Integer; inline;
+  var
+    cx, cy, cy2, dx, q, dcRe, dcIm: Double;
+    zxDD, zyDD, zx2DD, zy2DD: TDDouble;
+  begin
+    cx := DDToDouble(cxDD);
+    cy := DDToDouble(cyDD);
+    cy2 := cy * cy;
+
+    // 1. Period-2 bulb check
+    dx := cx + 1.0;
+    if (dx * dx + cy2) < 0.0625 then
+      Exit(maxIter);
+
+    // 2. Main cardioid check
+    dx := cx - 0.25;
+    q := dx * dx + cy2;
+    if (q * (q + dx)) < (0.25 * cy2) then
+      Exit(maxIter);
+
+    // 3. Fast Hardware-Double Perturbation + Series Approximation
+    if Form1.PerturbData.Active then
+    begin
+      dcRe := DDToDouble(DDSub(cxDD, Form1.PerturbData.RefC_Re));
+      dcIm := DDToDouble(DDSub(cyDD, Form1.PerturbData.RefC_Im));
+      Result := EvalMandelbrotPerturb(Form1.PerturbData, dcRe, dcIm, maxIter);
+      if Result >= 0 then
+        Exit;
+    end;
+
+    // 4. Exact 128-bit TDDouble fallback for Pauldelbrot glitches or escaped reference
+    zxDD  := DDFromDouble(0.0);
+    zyDD  := DDFromDouble(0.0);
+    zx2DD := DDFromDouble(0.0);
+    zy2DD := DDFromDouble(0.0);
+    Result := 0;
+
+    while (Result < maxIter) and ((zx2DD.hi + zy2DD.hi) < er2) do
+    begin
+      zyDD  := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), cyDD);
+      zxDD  := DDAdd(DDSub(zx2DD, zy2DD), cxDD);
+      zx2DD := DDSqr(zxDD);
+      zy2DD := DDSqr(zyDD);
+      Inc(Result);
+    end;
+  end;
+
 var
   localix, localiy     : integer;
-  subIdx               : integer;
+  subIdx, k            : integer;
   chunkHeight          : int64;
   totalSteps           : int64;
   cx, cy               : Double;
@@ -632,21 +939,21 @@ var
   pixelheight          : Double;
   zx, zy               : Double;
   zx2, zy2             : Double;
+  cx4                  : TDouble4;
+  iters4               : TInt4;
+  allInside            : Boolean;
   cxDD, cyDD           : TDDouble;
   subCxDD, subCyDD     : TDDouble;
   pixelwidthDD         : TDDouble;
   pixelheightDD        : TDDouble;
-  zxDD, zyDD           : TDDouble;
-  zx2DD, zy2DD         : TDDouble;
   useDoubleDouble      : Boolean;
   iteration            : integer;
   maxiteration         : integer;
   rowPtr, prevRow, nextRow: PBGR;
   edgeMask             : array of Boolean;
-  curCol               : TBGR;
+  curCol, sampleBGR    : TBGR;
   isEdge               : Boolean;
   LUT                  : TBGRPalette;
-  sampleBGR            : TBGR;
   sumR, sumG, sumB     : Integer;
 begin
   Self.fmyiymin := (Self.Fiymax * Self.ThreadNumber) div Self.CPU;
@@ -682,7 +989,7 @@ begin
   if not useDoubleDouble then
   begin
     // =========================================================================
-    // PASS 1: Fast 1x base render for all rows in this thread's chunk
+    // PASS 1 (64-bit Double): 4-wide parallel base render
     // =========================================================================
     for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
@@ -693,13 +1000,53 @@ begin
       cy2 := cy * cy;
 
       rowPtr := Form1.RowPointers[localiy];
+      localix := 0;
 
-      for localix := 0 to Self.Fixmax - 1 do
+      while localix <= Self.Fixmax - 4 do
+      begin
+        if Self.fForceTerminate then Exit;
+
+        allInside := True;
+        for k := 0 to 3 do
+        begin
+          cx := DDToDouble(Self.Fcxmin) + (localix + k) * pixelwidth;
+          cx4[k] := cx;
+
+          dx := cx + 1.0;
+          if (dx * dx + cy2) >= 0.0625 then
+          begin
+            dx := cx - 0.25;
+            q := dx * dx + cy2;
+            if (q * (q + dx)) >= (0.25 * cy2) then
+              allInside := False;
+          end;
+        end;
+
+        if allInside then
+        begin
+          rowPtr[localix]     := LUT[maxiteration];
+          rowPtr[localix + 1] := LUT[maxiteration];
+          rowPtr[localix + 2] := LUT[maxiteration];
+          rowPtr[localix + 3] := LUT[maxiteration];
+        end
+        else
+        begin
+          Mandelbrot4xPascal(cx4, cy, maxiteration, iters4);
+          rowPtr[localix]     := LUT[iters4[0]];
+          rowPtr[localix + 1] := LUT[iters4[1]];
+          rowPtr[localix + 2] := LUT[iters4[2]];
+          rowPtr[localix + 3] := LUT[iters4[3]];
+        end;
+
+        Inc(localix, 4);
+      end;
+
+      // Scalar tail for remaining 0..3 pixels
+      while localix < Self.Fixmax do
       begin
         if Self.fForceTerminate then Exit;
 
         cx := DDToDouble(Self.Fcxmin) + localix * pixelwidth;
-
         dx := cx + 1.0;
         if (dx * dx + cy2) < 0.0625 then
           iteration := maxiteration
@@ -711,12 +1058,8 @@ begin
             iteration := maxiteration
           else
           begin
-            zx  := 0.0;
-            zy  := 0.0;
-            zx2 := 0.0;
-            zy2 := 0.0;
+            zx := 0.0; zy := 0.0; zx2 := 0.0; zy2 := 0.0;
             iteration := 0;
-
             while (iteration < maxiteration) and (zx2 + zy2 < er2) do
             begin
               zy  := 2.0 * zx * zy + cy;
@@ -729,6 +1072,7 @@ begin
         end;
 
         rowPtr[localix] := LUT[iteration];
+        Inc(localix);
       end;
 
       InterlockedExchange(fProgressPercent, (100 * (localiy - Self.fmyiymin + 1)) div totalSteps);
@@ -737,7 +1081,7 @@ begin
     end;
 
     // =========================================================================
-    // PASS 2 (Adaptive SSAA): Supersample ONLY edge pixels where neighbors differ
+    // PASS 2 (64-bit Adaptive SSAA): Supersample ONLY edge pixels
     // =========================================================================
     if Self.SSAA then
     begin
@@ -755,7 +1099,6 @@ begin
         else
           nextRow := nil;
 
-        // Detect edge pixels before modifying rowPtr so neighbor checks stay clean
         for localix := 0 to Self.Fixmax - 1 do
         begin
           if (prevRow = nil) or (nextRow = nil) or (localix = 0) or (localix = Self.Fixmax - 1) then
@@ -776,7 +1119,7 @@ begin
         for localix := 0 to Self.Fixmax - 1 do
         begin
           if not edgeMask[localix] then
-            Continue; // Skip flat interior / uniform region!
+            Continue;
 
           if Self.fForceTerminate then Exit;
 
@@ -802,12 +1145,8 @@ begin
                 iteration := maxiteration
               else
               begin
-                zx  := 0.0;
-                zy  := 0.0;
-                zx2 := 0.0;
-                zy2 := 0.0;
+                zx := 0.0; zy := 0.0; zx2 := 0.0; zy2 := 0.0;
                 iteration := 0;
-
                 while (iteration < maxiteration) and (zx2 + zy2 < er2) do
                 begin
                   zy  := 2.0 * zx * zy + subCy;
@@ -838,16 +1177,13 @@ begin
   else
   begin
     // =========================================================================
-    // PASS 1 (128-bit TDDouble): Fast 1x base render
+    // PASS 1 (Deep Zoom): Perturbation + Series Approximation + 128-bit fallback
     // =========================================================================
     for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
 
       cyDD := DDAdd(Self.Fcymin, DDMulDouble(pixelheightDD, localiy));
-      cy := DDToDouble(cyDD);
-      cy2 := cy * cy;
-
       rowPtr := Form1.RowPointers[localiy];
 
       for localix := 0 to Self.Fixmax - 1 do
@@ -855,36 +1191,7 @@ begin
         if Self.fForceTerminate then Exit;
 
         cxDD := DDAdd(Self.Fcxmin, DDMulDouble(pixelwidthDD, localix));
-        cx := DDToDouble(cxDD);
-
-        dx := cx + 1.0;
-        if (dx * dx + cy2) < 0.0625 then
-          iteration := maxiteration
-        else
-        begin
-          dx := cx - 0.25;
-          q := dx * dx + cy2;
-          if (q * (q + dx)) < (0.25 * cy2) then
-            iteration := maxiteration
-          else
-          begin
-            zxDD  := DDFromDouble(0.0);
-            zyDD  := DDFromDouble(0.0);
-            zx2DD := DDFromDouble(0.0);
-            zy2DD := DDFromDouble(0.0);
-            iteration := 0;
-
-            while (iteration < maxiteration) and ((zx2DD.hi + zy2DD.hi) < er2) do
-            begin
-              zyDD  := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), cyDD);
-              zxDD  := DDAdd(DDSub(zx2DD, zy2DD), cxDD);
-              zx2DD := DDSqr(zxDD);
-              zy2DD := DDSqr(zyDD);
-              Inc(iteration);
-            end;
-          end;
-        end;
-
+        iteration := EvalDeepPoint(cxDD, cyDD, maxiteration);
         rowPtr[localix] := LUT[iteration];
       end;
 
@@ -894,7 +1201,7 @@ begin
     end;
 
     // =========================================================================
-    // PASS 2 (128-bit Adaptive SSAA): Supersample ONLY edge pixels
+    // PASS 2 (Deep Zoom Adaptive SSAA): Supersample ONLY edge pixels
     // =========================================================================
     if Self.SSAA then
     begin
@@ -945,37 +1252,7 @@ begin
           begin
             subCxDD := DDAdd(cxDD, DDMulDouble(pixelwidthDD, SUB_OFFSETS[subIdx]));
             subCyDD := DDAdd(cyDD, DDMulDouble(pixelheightDD, SUB_OFFSETS_Y[subIdx]));
-            cx := DDToDouble(subCxDD);
-            cy := DDToDouble(subCyDD);
-            cy2 := cy * cy;
-
-            dx := cx + 1.0;
-            if (dx * dx + cy2) < 0.0625 then
-              iteration := maxiteration
-            else
-            begin
-              dx := cx - 0.25;
-              q := dx * dx + cy2;
-              if (q * (q + dx)) < (0.25 * cy2) then
-                iteration := maxiteration
-              else
-              begin
-                zxDD  := DDFromDouble(0.0);
-                zyDD  := DDFromDouble(0.0);
-                zx2DD := DDFromDouble(0.0);
-                zy2DD := DDFromDouble(0.0);
-                iteration := 0;
-
-                while (iteration < maxiteration) and ((zx2DD.hi + zy2DD.hi) < er2) do
-                begin
-                  zyDD  := DDAdd(DDMulDouble(DDMul(zxDD, zyDD), 2.0), subCyDD);
-                  zxDD  := DDAdd(DDSub(zx2DD, zy2DD), subCxDD);
-                  zx2DD := DDSqr(zxDD);
-                  zy2DD := DDSqr(zyDD);
-                  Inc(iteration);
-                end;
-              end;
-            end;
+            iteration := EvalDeepPoint(subCxDD, subCyDD, maxiteration);
 
             sampleBGR := LUT[iteration];
             Inc(sumR, sampleBGR.R);
@@ -1427,6 +1704,8 @@ begin
   BitBtn2.Enabled := True;
   BitBtn3.Enabled := True;
   Timer1.Enabled := False;
+  MSSAACheckBox.Enabled := True;
+  JSSAACheckBox1.Enabled := True;
   Timer1Timer(nil);
 end;
 
@@ -1438,6 +1717,8 @@ begin
   UpDown1.Enabled := False;
   BitBtn2.Enabled := False;
   BitBtn3.Enabled := False;
+  MSSAACheckBox.Enabled := False;
+  JSSAACheckBox1.Enabled := False;
   Timer1.Enabled := True;
 end;
 
@@ -2089,6 +2370,7 @@ var
   MP: TMInitParam;
   JP: TJInitParam;
   targetW, targetH: int64;
+  pixelW: Double;
 begin
   CleanupThreads;
 
@@ -2134,6 +2416,7 @@ begin
   case RadioGroup1.ItemIndex of
     1:
       begin
+        PerturbData.Active := False;
         Label31.Caption := 'Rendering Julia set: 0%';
         Form1.ProgressBar1.Max := targetH;
         Form1.ProgressBar1.Position := 0;
@@ -2150,7 +2433,7 @@ begin
         JP.MoveY := Form1.moveY;
         JP.jmaxiterations := StrToIntDef(Form1.Edit1.Text, 200);
         JP.Pallette := Form1.Pallette;
-        JP.SSAA := Form1.MSSAACheckBox.Checked;
+        JP.SSAA := Form1.JSSAACheckBox1.Checked;
         JP.Fixmax := targetW;
         JP.Fiymax := targetH;
 
@@ -2179,11 +2462,23 @@ begin
         MP.Fixmax := targetW;
         MP.Fiymax := targetH;
 
+        // Precompute 128-bit center reference orbit + Series Approximation on deep zooms
+        if targetW > 0 then
+          pixelW := Abs(DDToDouble(DDSub(Form1.cxmax, Form1.cxmin))) / targetW
+        else
+          pixelW := 1.0;
+
+        if pixelW < 1e-12 then
+          BuildMandelbrotPerturbationData(Form1.cxmin, Form1.cxmax, Form1.cymin, Form1.cymax, MP.MaxIterations, PerturbData)
+        else
+          PerturbData.Active := False;
+
         for i := Low(MThreads) to High(MThreads) do
           MThreads[i] := TMyMandelbrotThread.Create(False, i, MP);
       end;
   end;
 end;
+
 
 procedure TForm1.BitBtn3Click(Sender: TObject);
 var
