@@ -13,7 +13,7 @@ How to use the software
 
 The software starts by default with:
 - rendering the Mandelbrot set;
-- using 200 iterations to establish the divergence (both Mandelbrot and Julia)
+- using 20000 iterations to establish the divergence (both Mandelbrot and Julia)
 
 The c value for Mandelbrot runs between (-2,-2) -> (2,2) initially.
 The c value for Julia is set by default at (-0.7, 0.27)
@@ -31,17 +31,16 @@ Mandelbrot set:
 A number of things will change:
 
 - processing speed: the higher the iterations selected, the more time spent on deciding if the stable set is achieved. Goes slower with the form size.
-- the palette changes, it is dependent on the number of iterations. Nice colors obtained at 2060, 32000, 2000000 iterations. Try other values that suit your taste.
-
+- the palette can be changes from the radio buttons. Also a full color shift can be obtained without recalculation from the palette tracker.
 Julia set:
 
 - processing speed depends very much on the Form/image size.
-- modifying iterations also changes palette. Not the same palette as Mandelbrot set. 
+- modifying iterations does not change the palette anymore 
 
 -----
 Zooming 
 
-Both Mandelbrot and Julia may be zoomed, up to huge numbers until pixelization occurs. Billion times for Mandebrot, hundreds of billion times for Julia. This is a limitation of floating point calculus in Lazarus/my algorithm.
+Both Mandelbrot and Julia may be zoomed, up to huge numbers until 1E+60 without pixelization.
 
 To zoom, press SHIFT and select a rectangle with your mouse. Upon releasing the left mouse button, the selected area will zoom and will re-render with the selected area.
 
@@ -84,39 +83,18 @@ The trick with these images created for Mandelbrot/Julia renders, is to divide t
 
 LE: did a series of executions with several number of threads on a default Mandelbrot set (1000x1000 px) @200000 iterations, with several thread numbers.
 
-The results, on a i7/11th gen with 8 cores/16 logical processors:
-
-Threads #	Render time
-8		26 sec
-10		23 sec
-12		20 sec
-14		19 sec
-16		18 sec
-18		17 sec
-20		16 sec
-22		15 sec
-24		16 sec
-26		16 sec
-28		15 sec
-30		16 sec
-32		16 sec
-34		16 sec
-36		17 sec
-38		17 sec
-40		18 sec
-44		19 sec
-48		20 sec
-52		22 sec
-56		24 sec
-60		26 sec
-70		30 sec
-80		39 sec
-
-So there is an ideal of 28 threads to compute the image in the least of time. Why 28, when the CPU has 8 Phy cores/16 logical cores?
+The results, on a i7/11th gen with 8 cores/16 logical processors, after huge optimisations of the code, make a render now under 20 seconds for 200000 iterations and supersampling + thin filament highlight.
+I found there is an ideal of 28 threads to compute the image in the least of time. Why 28, when the CPU has 8 Phy cores/16 logical cores?
 
 When rendering that default Mandelbrot set, the "heart" size is ~ 25% of the image width. Since all the other slices of the image are rendered quite fast, there is this 25% of the image being processed at the end by 25% of the CPUS, meaning ~7 cores in the case of 28 threads, which is very close to the number of physical cores available.
 
 Since Lazarus does not differentiate between Physical and logical cores, I have set the upper limit to 200% of the total CPU number, where an ideal speed should be obtained at 150% threads of the total cores in the system.
+
+The rendering may be improved by:
+- Supersampling (adjacent pixels "bleed" colors;
+- Thin filaments highlight (where the image shows those thin filaments, they are shown in more distinctive colors.
+
+The floating point math was expanded from Double, to Int64, then Double Double, then Quad Double, to achieve 265 floating point bits, leading to zooms up to 1E60 without pixelization. It is possible to go up to 1E1000 with special maths and external DLLs. Maybe in a future release.
 ---------
 Netflix is nice
 
@@ -127,11 +105,13 @@ This is why I code instead. (not always though, I still need playtime)
 What you will learn (included, but not limited to):
 
 - how to name your variables so you may get the gist of it instantly
-- how to perform an optimisation, even if for a particular case (the default Mandelbrot is optimized for symmetry on the X axis;
+- how to perform an optimization, even if for a particular case (the default Mandelbrot is optimized for symmetry on the X axis;
 - how to write threaded applications without errors
 - how to add Synchronization events for different tasks (I am using Synchronize to update progressBar positions and also to update chunks of the rendered image)
-- how to wite easily readeable/findable code
+- how to write easily readable/findable code
 - how to transform s**t into a whip and make it crack on Christmas (or Holy, doesn't matter)
 - how to declare variables you WILL use, not letting any garbage behind)
-- how to use booleans to decide fast what to do, with local/global range
+- how to use boolean parameters to decide fast what to do, with local/global range
 etc. You just need the will to see why each line of code sits where it sits.
+- how to implement undo/redo stacks;
+- how to work with a different math than +-/*, with much higher floating point precision.
