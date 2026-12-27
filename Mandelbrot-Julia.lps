@@ -90,8 +90,8 @@
         <ResourceBaseClass Value="Form"/>
         <UnitName Value="Unit1"/>
         <IsVisibleTab Value="True"/>
-        <TopLine Value="1833"/>
-        <CursorPos X="31" Y="1852"/>
+        <TopLine Value="1911"/>
+        <CursorPos X="21" Y="1941"/>
         <ExtraEditorCount Value="1"/>
         <ExtraEditor1>
           <EditorIndex Value="-1"/>

@@ -2200,6 +2200,7 @@ object Form1: TForm1
           Hint = 'Adjust palette color frequency / density (0.1x to 5.0x)'
           Top = 103
           Width = 19
+          Frequency = 5
           Max = 50
           Min = 1
           Orientation = trVertical
