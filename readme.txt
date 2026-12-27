@@ -93,6 +93,7 @@ Since Lazarus does not differentiate between Physical and logical cores, I have 
 The rendering may be improved by:
 - Supersampling (adjacent pixels "bleed" colors;
 - Thin filaments highlight (where the image shows those thin filaments, they are shown in more distinctive colors.
+- Super smoothing, to get rid of those colored barriers.
 
 The floating point math was expanded from Double, to Int64, then Double Double, then Quad Double, to achieve 265 floating point bits, leading to zooms up to 1E60 without pixelization. It is possible to go up to 1E1000 with special maths and external DLLs. Maybe in a future release.
 ---------
