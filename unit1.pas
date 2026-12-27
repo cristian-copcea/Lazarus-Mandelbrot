@@ -34,6 +34,16 @@ type
     SkipA, SkipB, SkipC: TComplexD;
   end;
 
+  TZoomState = record
+    IsMandelbrot: Boolean;
+    // Mandelbrot viewport (256-bit TQDouble)
+    cxmin, cxmax, cymin, cymax: TQDouble;
+    MZoom: Extended;
+    // Julia viewport (256-bit TQDouble)
+    jcx, jcy, zoom, moveX, moveY: TQDouble;
+    JuliaSync: Boolean;
+  end;
+
   TMInitParam = record
     CPU:           integer;
     Fcxmin:        TQDouble;
@@ -205,6 +215,8 @@ type
     Shape1: TShape;
     SpeedButton1: TSpeedButton;
     SpeedButton2: TSpeedButton;
+    SpeedButton3: TSpeedButton;
+    SpeedButton4: TSpeedButton;
     Timer1: TTimer;
     PaletteTrackBar: TTrackBar;
     UpDown1: TUpDown;
@@ -213,6 +225,7 @@ type
     procedure Edit1Change(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
     procedure FormCreate(Sender: TObject);
+    procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure MandelbrotImageMouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
     procedure MandelbrotImageMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
@@ -229,9 +242,12 @@ type
     procedure PaletteTrackBarChange(Sender: TObject);
     procedure RadioGroup1SelectionChanged(Sender: TObject);
     procedure RadioGroup2SelectionChanged(Sender: TObject);
+    procedure RedoZoom(Sender: TObject);
     procedure SaveDialog1TypeChange(Sender: TObject);
     procedure SpeedButton2Click(Sender: TObject);
     procedure Timer1Timer(Sender: TObject);
+    procedure undo(Sender: TObject);
+    procedure UndoZoom(Sender: TObject);
     procedure UpDown1ChangingEx(Sender: TObject; var AllowChange: Boolean;
       NewValue: SmallInt; Direction: TUpDownDirection);
   private
@@ -271,6 +287,9 @@ type
     IterBufIsMandelbrot: Boolean;
     DEMFactorBuffer: array of Single; // 0.0..1.0 filament shade factor per pixel
 
+    ZoomHistory: array of TZoomState;
+    ZoomHistoryIndex: Integer;
+
 
     CompletedRows: integer;
     ActiveRenderThreads: integer;
@@ -286,6 +305,10 @@ type
     procedure DisableAllControls;
     procedure EnableAllControls;
     procedure RecolorActiveFractal;
+    procedure PushZoomHistory;
+    procedure ApplyZoomState(const State: TZoomState);
+    procedure UndoZoom;
+    procedure RedoZoom;
   public
   end;
 
@@ -2670,7 +2693,12 @@ begin
     Pallette := RadioGroup2.ItemIndex + 1
   else
     Pallette := 1;
+  KeyPreview := True;
+  OnKeyDown := @FormKeyDown;
+  ZoomHistoryIndex := -1;
+  PushZoomHistory;
 end;
+
 
 procedure TForm1.UpdateInfo();
 begin
@@ -2772,6 +2800,113 @@ begin
   cymaxabs := cymax;
   MZoom    := 1.0;
 end;
+
+procedure TForm1.PushZoomHistory;
+var
+  State: TZoomState;
+begin
+  State.IsMandelbrot := (RadioGroup1.ItemIndex = 0);
+  State.cxmin := cxminabs;
+  State.cxmax := cxmaxabs;
+  State.cymin := cyminabs;
+  State.cymax := cymaxabs;
+  State.MZoom := MZoom;
+
+  State.jcx := jcx;
+  State.jcy := jcy;
+  State.zoom := zoom;
+  State.moveX := moveX;
+  State.moveY := moveY;
+  State.JuliaSync := JuliaSync;
+
+  // Truncate any forward "Redo" entries if we branched off after an Undo
+  if ZoomHistoryIndex < High(ZoomHistory) then
+    SetLength(ZoomHistory, ZoomHistoryIndex + 1);
+
+  SetLength(ZoomHistory, Length(ZoomHistory) + 1);
+  ZoomHistoryIndex := High(ZoomHistory);
+  ZoomHistory[ZoomHistoryIndex] := State;
+end;
+
+procedure TForm1.ApplyZoomState(const State: TZoomState);
+begin
+  cxmin    := State.cxmin;
+  cxmax    := State.cxmax;
+  cymin    := State.cymin;
+  cymax    := State.cymax;
+  cxminabs := State.cxmin;
+  cxmaxabs := State.cxmax;
+  cyminabs := State.cymin;
+  cymaxabs := State.cymax;
+  MZoom    := State.MZoom;
+
+  jcx       := State.jcx;
+  jcy       := State.jcy;
+  zoom      := State.zoom;
+  moveX     := State.moveX;
+  moveY     := State.moveY;
+  JuliaSync := State.JuliaSync;
+
+  if State.IsMandelbrot then
+  begin
+    RadioGroup1.ItemIndex := 0;
+    JuliaImage.Hide;
+    MandelbrotImage.Show;
+    ixmax := MandelbrotImage.Width;
+    iymax := MandelbrotImage.Height;
+  end
+  else
+  begin
+    RadioGroup1.ItemIndex := 1;
+    MandelbrotImage.Hide;
+    JuliaImage.Show;
+    ixmax := JuliaImage.Width;
+    iymax := JuliaImage.Height;
+  end;
+
+  UpdateInfo();
+  BitBtn2Click(Nil);
+end;
+
+procedure TForm1.UndoZoom;
+begin
+  if not ThreadsDone then Exit;
+  if ZoomHistoryIndex > 0 then
+  begin
+    Dec(ZoomHistoryIndex);
+    ApplyZoomState(ZoomHistory[ZoomHistoryIndex]);
+  end;
+end;
+
+procedure TForm1.RedoZoom;
+begin
+  if not ThreadsDone then Exit;
+  if ZoomHistoryIndex < High(ZoomHistory) then
+  begin
+    Inc(ZoomHistoryIndex);
+    ApplyZoomState(ZoomHistory[ZoomHistoryIndex]);
+  end;
+end;
+
+procedure TForm1.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  // Do not hijack Backspace / Ctrl+Z while the user is typing in Edit1
+  if ActiveControl = Edit1 then Exit;
+
+  if (Key = VK_BACK) or ((Key = Ord('Z')) and (Shift = [ssCtrl])) then
+  begin
+    UndoZoom;
+    Key := 0;
+  end
+  else if ((Key = Ord('Y')) and (Shift = [ssCtrl])) or
+          ((Key = Ord('Z')) and (Shift = [ssCtrl, ssShift])) then
+  begin
+    RedoZoom;
+    Key := 0;
+  end;
+end;
+
+
 procedure TForm1.MandelbrotImageMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
@@ -2819,6 +2954,7 @@ begin
         ixmax := JuliaImage.Width;
         iymax := JuliaImage.Height;
         UpdateInfo();
+        PushZoomHistory;
         BitBtn2Click(Nil);
       end;
   end;
@@ -2918,6 +3054,7 @@ begin
     begin
       MZoom := MZoom * Min(ixmax / Abs(x2 - x1), iymax / Abs(y2 - y1));
       UpdateInfo();
+      PushZoomHistory;
       BitBtn2Click(Nil);
     end;
   end;
@@ -3035,6 +3172,7 @@ begin
             zoom := QDMulDouble(zoom, zoomFactor);
 
             UpdateInfo();
+            PushZoomHistory;
             BitBtn2Click(Nil);
           end;
           Shape1.Hide;
@@ -3051,6 +3189,7 @@ begin
           JuliaSync := False;
           RadioGroup1.ItemIndex := 0;
           UpdateInfo();
+          PushZoomHistory;
           if MandelbrotDrawed then
           begin
             JuliaImage.Hide;
@@ -3182,6 +3321,18 @@ begin
   end;
 end;
 
+procedure TForm1.undo(Sender: TObject);
+begin
+
+end;
+
+procedure TForm1.UndoZoom(Sender: TObject);
+begin
+
+end;
+
+
+
 procedure TForm1.UpDown1ChangingEx(Sender: TObject; var AllowChange: Boolean;
   NewValue: SmallInt; Direction: TUpDownDirection);
 const
@@ -3298,6 +3449,11 @@ begin
   RecolorActiveFractal;
 end;
 
+procedure TForm1.RedoZoom(Sender: TObject);
+begin
+
+end;
+
 procedure TForm1.PaletteTrackBarChange(Sender: TObject);
 begin
   RecolorActiveFractal;
@@ -3327,6 +3483,7 @@ begin
       moveY := QDFromDouble(0.0);
     end;
     UpdateInfo();
+    PushZoomHistory;
   end;
 
   if RadioGroup2.ItemIndex >= 0 then
