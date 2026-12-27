@@ -90,8 +90,8 @@
         <ResourceBaseClass Value="Form"/>
         <UnitName Value="Unit1"/>
         <IsVisibleTab Value="True"/>
-        <TopLine Value="3645"/>
-        <CursorPos X="15" Y="3671"/>
+        <TopLine Value="2772"/>
+        <CursorPos X="8" Y="2806"/>
         <ExtraEditorCount Value="1"/>
         <ExtraEditor1>
           <EditorIndex Value="-1"/>
@@ -168,26 +168,6 @@
       <Backend Value="{2DEF1EA0-3C6F-4D8B-976C-3CA1417A66CF}"/>
     </Debugger>
     <JumpHistory HistoryIndex="29">
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="23" Column="27" TopLine="97"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="1659" Column="69" TopLine="1630"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="3250" Column="47" TopLine="3228"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="3270" Column="59" TopLine="3262"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="317" Column="49" TopLine="298"/>
-      </Position>
       <Position>
         <Filename Value="unit1.pas"/>
         <Caret Line="3766" Column="44" TopLine="3746"/>
@@ -287,6 +267,26 @@
       <Position>
         <Filename Value="unit1.pas"/>
         <Caret Line="3508" Column="23" TopLine="3477"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="3667" TopLine="3630"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="383" TopLine="348"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="352" Column="25" TopLine="391"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="347" Column="39" TopLine="320"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="3725" Column="57" TopLine="3693"/>
       </Position>
     </JumpHistory>
     <RunParams>

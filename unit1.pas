@@ -350,6 +350,7 @@ type
     procedure ApplyZoomState(const State: TZoomState);
     procedure UndoZoom;
     procedure RedoZoom;
+    function ShouldHighlightFilament(x, y: Integer): Boolean;
   public
   end;
 
@@ -2801,6 +2802,8 @@ begin
     Form1.StopTime := now;
     EnableAllControls;
     ThreadsDone := True;
+    if (not Saving) and DEMCheckBox.Checked then
+       RecolorActiveFractal;
   end;
 end;
 
@@ -3635,6 +3638,35 @@ begin
     end;
   end;
 end;
+function TForm1.ShouldHighlightFilament(x, y: Integer): Boolean;
+var
+  w, h, maxIt, idx, iL, iR, iU, iD, grad: Integer;
+begin
+  w := IterBufWidth;
+  h := IterBufHeight;
+  maxIt := IterBufMaxIter;
+  if (x <= 1) or (x >= w - 2) or (y <= 1) or (y >= h - 2) then
+    Exit(False);
+
+  idx := y * w + x;
+  iL := IterBuffer[idx - 1];
+  iR := IterBuffer[idx + 1];
+  iU := IterBuffer[idx - w];
+  iD := IterBuffer[idx + w];
+
+  // 1. Exclude pixels touching the main cardioid or any interior bulb
+  if (iL >= maxIt) or (iR >= maxIt) or (iU >= maxIt) or (iD >= maxIt) or
+     (IterBuffer[idx - w - 1] >= maxIt) or (IterBuffer[idx - w + 1] >= maxIt) or
+     (IterBuffer[idx + w - 1] >= maxIt) or (IterBuffer[idx + w + 1] >= maxIt) then
+    Exit(False);
+
+  // 2. Exclude dense, chaotic boundary agglomeration where iterations jump wildly
+  grad := Abs(iR - iL) + Abs(iD - iU);
+  if grad > 24 then
+    Exit(False);
+
+  Result := True;
+end;
 
 procedure TForm1.RecolorActiveFractal;
 var
@@ -3685,7 +3717,7 @@ begin
         if hasDEM then
         begin
           shade := DEMFactorBuffer[idx];
-          if shade < 1.0 then
+          if (shade < 1.0) and ShouldHighlightFilament(x, y) then
           begin
             glow := (1.0 - shade) * FilamentGlow;
             col.R := byte(Round(col.R + (FilamentColor.R - col.R) * glow));
