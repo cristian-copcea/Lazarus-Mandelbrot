@@ -1721,13 +1721,6 @@ end;
 procedure TMyMandelbrotThread.DoMandelBrot;
 const
   BAILOUT2 = 256.0;
-  SUB_OFFSETS: array[0..3] of double = (0.25, 0.75, 0.25, 0.75);
-  SUB_OFFSETS_Y: array[0..3] of double = (0.25, 0.25, 0.75, 0.75);
-
-  function ColorsEqual(const A, B: TBGR): boolean; inline;
-  begin
-    Result := (A.B = B.B) and (A.G = B.G) and (A.R = B.R);
-  end;
 
   function ApplyDEM(const col: TBGR; shade: single): TBGR; inline;
   var
@@ -1841,8 +1834,7 @@ var
   useHighPrec: boolean;
   iteration: integer;
   maxiteration: integer;
-  rowPtr, prevRow, nextRow: PBGR;
-  edgeMask: array of boolean;
+  rowPtr: PBGR;
   curCol, sampleBGR: TBGR;
   isEdge: boolean;
   LUT: TBGRPalette;
@@ -1873,10 +1865,7 @@ begin
   useHighPrec := (Abs(pixelwidth) < 1e-12) or (Abs(pixelheight) < 1e-12);
 
   if Self.SSAA then
-  begin
-    totalSteps := chunkHeight * 2;
-    SetLength(edgeMask, Self.Fixmax);
-  end
+    totalSteps := chunkHeight * 2
   else
     totalSteps := chunkHeight;
 
@@ -2029,104 +2018,94 @@ begin
         if Self.fForceTerminate then Exit;
 
         rowPtr := Form1.RowPointers[localiy];
-        if localiy > Self.fmyiymin then prevRow := Form1.RowPointers[localiy - 1]
-        else
-          prevRow := nil;
-        if localiy < Self.fmyiymax - 1 then nextRow := Form1.RowPointers[localiy + 1]
-        else
-          nextRow := nil;
+        rowOffset := localiy * Self.Fixmax;
+        cy := QDToDouble(Self.Fcymin) + localiy * pixelheight;
 
         for localix := 0 to Self.Fixmax - 1 do
         begin
-          if (prevRow = nil) or (nextRow = nil) or (localix = 0) or
-            (localix = Self.Fixmax - 1) then
+          if Self.fForceTerminate then Exit;
+
+          if (localiy = 0) or (localiy >= Self.Fiymax - 1) or
+             (localix = 0) or (localix >= Self.Fixmax - 1) or (not saveIter) then
             isEdge := True
           else
           begin
-            curCol := rowPtr[localix];
-            isEdge := (not ColorsEqual(curCol, rowPtr[localix - 1])) or
-              (not ColorsEqual(curCol, rowPtr[localix + 1])) or
-              (not ColorsEqual(curCol, prevRow[localix])) or
-              (not ColorsEqual(curCol, nextRow[localix]));
+            iteration := Form1.IterBuffer[rowOffset + localix];
+            isEdge := (Abs(iteration - Form1.IterBuffer[rowOffset + localix - 1]) >= 2) or
+                      (Abs(iteration - Form1.IterBuffer[rowOffset + localix + 1]) >= 2) or
+                      (Abs(iteration - Form1.IterBuffer[rowOffset - Self.Fixmax + localix]) >= 2) or
+                      (Abs(iteration - Form1.IterBuffer[rowOffset + Self.Fixmax + localix]) >= 2);
           end;
-          edgeMask[localix] := isEdge;
-        end;
-        cy := QDToDouble(Self.Fcymin) + localiy * pixelheight;
-        for localix := 0 to Self.Fixmax - 1 do
-        begin
-          if not edgeMask[localix] then Continue;
-          if Self.fForceTerminate then Exit;
+
+          if not isEdge then Continue;
           cx := QDToDouble(Self.Fcxmin) + localix * pixelwidth;
-          sumR := 0;
-          sumG := 0;
-          sumB := 0;
-          for subIdx := 0 to 3 do
+          sumR := 0; sumG := 0; sumB := 0;
+          for k := 0 to 2 do
           begin
-            subCx := cx + SUB_OFFSETS[subIdx] * pixelwidth;
-            subCy := cy + SUB_OFFSETS_Y[subIdx] * pixelheight;
-            cy2 := subCy * subCy;
-            shade := 1.0;
-            smoothVal := single(maxiteration);
-            dx := subCx + 1.0;
-            if (dx * dx + cy2) < 0.0625 then
-              iteration := maxiteration
-            else
-            begin
-              dx := subCx - 0.25;
-              q := dx * dx + cy2;
-              if (q * (q + dx)) < (0.25 * cy2) then
-                iteration := maxiteration
-              else
-              begin
-                zx := 0.0;
-                zy := 0.0;
-                zx2 := 0.0;
-                zy2 := 0.0;
-                dzx := 0.0;
-                dzy := 0.0;
-                iteration := 0;
-                while (iteration < maxiteration) and (zx2 + zy2 < BAILOUT2) do
-                begin
-                  if Self.DEM then
-                  begin
-                    tmpD := 2.0 * (zx * dzx - zy * dzy) + 1.0;
-                    dzy := 2.0 * (zx * dzy + zy * dzx);
-                    dzx := tmpD;
-                  end;
-                  zy := 2.0 * zx * zy + subCy;
-                  zx := zx2 - zy2 + subCx;
-                  zx2 := zx * zx;
-                  zy2 := zy * zy;
-                  Inc(iteration);
-                end;
-                if iteration < maxiteration then
-                begin
-                  smoothVal := ComputeSmoothIter(iteration, maxiteration, zx2 + zy2);
-                  if Self.DEM then
-                    shade := ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
-                end;
-              end;
-            end;
-            if Self.SmoothColor then
-              curCol := LookupSmoothLUT(LUT, smoothVal, maxiteration)
-            else
-              curCol := LookupSmoothLUT(LUT, iteration, maxiteration);
-            sampleBGR := ApplyDEM(curCol, shade);
-            Inc(sumR, sampleBGR.R);
-            Inc(sumG, sampleBGR.G);
-            Inc(sumB, sampleBGR.B);
+          subCy := cy + ((2 * k + 1) / 6.0) * pixelheight;
+          cy2 := subCy * subCy;
+          for subIdx := 0 to 2 do
+          begin
+          subCx := cx + ((2 * subIdx + 1) / 6.0) * pixelwidth;
+          shade := 1.0;
+          smoothVal := single(maxiteration);
+          dx := subCx + 1.0;
+          if (dx * dx + cy2) < 0.0625 then
+          iteration := maxiteration
+          else
+          begin
+          dx := subCx - 0.25;
+          q := dx * dx + cy2;
+          if (q * (q + dx)) < (0.25 * cy2) then
+          iteration := maxiteration
+          else
+          begin
+          zx := 0.0; zy := 0.0; zx2 := 0.0; zy2 := 0.0;
+          dzx := 0.0; dzy := 0.0;
+          iteration := 0;
+          while (iteration < maxiteration) and (zx2 + zy2 < BAILOUT2) do
+          begin
+          if Self.DEM then
+          begin
+          tmpD := 2.0 * (zx * dzx - zy * dzy) + 1.0;
+          dzy := 2.0 * (zx * dzy + zy * dzx);
+          dzx := tmpD;
           end;
-          rowPtr[localix].R := byte(sumR shr 2);
-          rowPtr[localix].G := byte(sumG shr 2);
-          rowPtr[localix].B := byte(sumB shr 2);
-        end;
-        InterlockedExchange(fProgressPercent,
+          zy := 2.0 * zx * zy + subCy;
+          zx := zx2 - zy2 + subCx;
+          zx2 := zx * zx;
+          zy2 := zy * zy;
+          Inc(iteration);
+          end;
+          if iteration < maxiteration then
+          begin
+          smoothVal := ComputeSmoothIter(iteration, maxiteration, zx2 + zy2);
+          if Self.DEM then
+          shade := ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
+          end;
+          end;
+          end;
+          if Self.SmoothColor then
+          curCol := LookupSmoothLUT(LUT, smoothVal, maxiteration)
+          else
+          curCol := LookupSmoothLUT(LUT, iteration, maxiteration);
+          sampleBGR := ApplyDEM(curCol, shade);
+          Inc(sumR, sampleBGR.R);
+          Inc(sumG, sampleBGR.G);
+          Inc(sumB, sampleBGR.B);
+          end;
+          end;
+          rowPtr[localix].R := byte(sumR div 9);
+          rowPtr[localix].G := byte(sumG div 9);
+          rowPtr[localix].B := byte(sumB div 9);
+          end;
+          InterlockedExchange(fProgressPercent,
           (100 * (chunkHeight + (localiy - Self.fmyiymin + 1))) div totalSteps);
-        InterlockedIncrement(Form1.CompletedRows);
-      end;
-    end;
-  end
-  else
+          InterlockedIncrement(Form1.CompletedRows);
+          end;
+          end;
+          end
+    else
   begin
     for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
@@ -2171,62 +2150,54 @@ begin
         if Self.fForceTerminate then Exit;
 
         rowPtr := Form1.RowPointers[localiy];
-        if localiy > Self.fmyiymin then prevRow := Form1.RowPointers[localiy - 1]
-        else
-          prevRow := nil;
-        if localiy < Self.fmyiymax - 1 then nextRow := Form1.RowPointers[localiy + 1]
-        else
-          nextRow := nil;
-
-        for localix := 0 to Self.Fixmax - 1 do
-        begin
-          if (prevRow = nil) or (nextRow = nil) or (localix = 0) or
-            (localix = Self.Fixmax - 1) then
-            isEdge := True
-          else
-          begin
-            curCol := rowPtr[localix];
-            isEdge := (not ColorsEqual(curCol, rowPtr[localix - 1])) or
-              (not ColorsEqual(curCol, rowPtr[localix + 1])) or
-              (not ColorsEqual(curCol, prevRow[localix])) or
-              (not ColorsEqual(curCol, nextRow[localix]));
-          end;
-          edgeMask[localix] := isEdge;
-        end;
-
+        rowOffset := localiy * Self.Fixmax;
         cyQD := QDAdd(Self.Fcymin, QDMulDouble(pixelheightQD, localiy));
 
         for localix := 0 to Self.Fixmax - 1 do
         begin
-          if not edgeMask[localix] then Continue;
           if Self.fForceTerminate then Exit;
 
-          cxQD := QDAdd(Self.Fcxmin, QDMulDouble(pixelwidthQD, localix));
-          sumR := 0;
-          sumG := 0;
-          sumB := 0;
-
-          for subIdx := 0 to 3 do
+          if (localiy = 0) or (localiy >= Self.Fiymax - 1) or
+             (localix = 0) or (localix >= Self.Fixmax - 1) or (not saveIter) then
+            isEdge := True
+          else
           begin
-            subCxQD := QDAdd(cxQD, QDMulDouble(pixelwidthQD, SUB_OFFSETS[subIdx]));
-            subCyQD := QDAdd(cyQD, QDMulDouble(pixelheightQD, SUB_OFFSETS_Y[subIdx]));
-            iteration := EvalDeepPoint(subCxQD, subCyQD, pixelwidth,
-              maxiteration, shade, smoothVal);
-
-            if Self.SmoothColor then
-              curCol := LookupSmoothLUT(LUT, smoothVal, maxiteration)
-            else
-              curCol := LookupSmoothLUT(LUT, iteration, maxiteration);
-
-            sampleBGR := ApplyDEM(curCol, shade);
-            Inc(sumR, sampleBGR.R);
-            Inc(sumG, sampleBGR.G);
-            Inc(sumB, sampleBGR.B);
+            iteration := Form1.IterBuffer[rowOffset + localix];
+            isEdge := (Abs(iteration - Form1.IterBuffer[rowOffset + localix - 1]) >= 2) or
+                      (Abs(iteration - Form1.IterBuffer[rowOffset + localix + 1]) >= 2) or
+                      (Abs(iteration - Form1.IterBuffer[rowOffset - Self.Fixmax + localix]) >= 2) or
+                      (Abs(iteration - Form1.IterBuffer[rowOffset + Self.Fixmax + localix]) >= 2);
           end;
 
-          rowPtr[localix].R := byte(sumR shr 2);
-          rowPtr[localix].G := byte(sumG shr 2);
-          rowPtr[localix].B := byte(sumB shr 2);
+          if not isEdge then Continue;
+
+          cxQD := QDAdd(Self.Fcxmin, QDMulDouble(pixelwidthQD, localix));
+          sumR := 0; sumG := 0; sumB := 0;
+
+          for k := 0 to 2 do
+          begin
+            subCyQD := QDAdd(cyQD, QDMulDouble(pixelheightQD, (2 * k + 1) / 6.0));
+            for subIdx := 0 to 2 do
+            begin
+              subCxQD := QDAdd(cxQD, QDMulDouble(pixelwidthQD, (2 * subIdx + 1) / 6.0));
+              iteration := EvalDeepPoint(subCxQD, subCyQD, pixelwidth,
+                maxiteration, shade, smoothVal);
+
+              if Self.SmoothColor then
+                curCol := LookupSmoothLUT(LUT, smoothVal, maxiteration)
+              else
+                curCol := LookupSmoothLUT(LUT, iteration, maxiteration);
+
+              sampleBGR := ApplyDEM(curCol, shade);
+              Inc(sumR, sampleBGR.R);
+              Inc(sumG, sampleBGR.G);
+              Inc(sumB, sampleBGR.B);
+            end;
+          end;
+
+          rowPtr[localix].R := byte(sumR div 9);
+          rowPtr[localix].G := byte(sumG div 9);
+          rowPtr[localix].B := byte(sumB div 9);
         end;
 
         InterlockedExchange(fProgressPercent,
@@ -2287,13 +2258,6 @@ end;
 procedure TMyJuliaThread.DoJulia;
 const
   BAILOUT2 = 256.0;
-  SUB_OFFSETS: array[0..3] of double = (0.25, 0.75, 0.25, 0.75);
-  SUB_OFFSETS_Y: array[0..3] of double = (0.25, 0.25, 0.75, 0.75);
-
-  function ColorsEqual(const A, B: TBGR): boolean; inline;
-  begin
-    Result := (A.B = B.B) and (A.G = B.G) and (A.R = B.R);
-  end;
 
   function ApplyDEM(const col: TBGR; shade: single): TBGR; inline;
   var
@@ -2392,14 +2356,13 @@ var
   shade, smoothVal: single;
   cx, cy: double;
   moveXVal, moveYVal: double;
-  x, y, subIdx: integer;
+  x, y, subIdx, k: integer;
   chunkHeight: int64;
   totalSteps: int64;
   rowOffset: int64;
   saveIter: boolean;
   i: integer;
-  rowPtr, prevRow, nextRow: PBGR;
-  edgeMask: array of boolean;
+  rowPtr: PBGR;
   curCol, sampleBGR: TBGR;
   isEdge: boolean;
   sumR, sumG, sumB: integer;
@@ -2442,10 +2405,7 @@ begin
     Self.Fixmax * Self.Fiymax);
 
   if Self.SSAA then
-  begin
-    totalSteps := chunkHeight * 2;
-    SetLength(edgeMask, Self.Fixmax);
-  end
+    totalSteps := chunkHeight * 2
   else
     totalSteps := chunkHeight;
 
@@ -2524,83 +2484,77 @@ begin
         if Self.fForceTerminate then Exit;
 
         rowPtr := Form1.RowPointers[y];
-        if y > Self.fmyiymin then prevRow := Form1.RowPointers[y - 1]
-        else
-          prevRow := nil;
-        if y < Self.fmyiymax - 1 then nextRow := Form1.RowPointers[y + 1]
-        else
-          nextRow := nil;
+        rowOffset := y * Self.Fixmax;
 
         for x := 0 to Self.Fixmax - 1 do
         begin
-          if (prevRow = nil) or (nextRow = nil) or (x = 0) or (x = Self.Fixmax - 1) then
+          if Self.fForceTerminate then Exit;
+
+          if (y = 0) or (y >= Self.Fiymax - 1) or
+             (x = 0) or (x >= Self.Fixmax - 1) or (not saveIter) then
             isEdge := True
           else
           begin
-            curCol := rowPtr[x];
-            isEdge := (not ColorsEqual(curCol, rowPtr[x - 1])) or
-              (not ColorsEqual(curCol, rowPtr[x + 1])) or
-              (not ColorsEqual(curCol, prevRow[x])) or
-              (not ColorsEqual(curCol, nextRow[x]));
+            i := Form1.IterBuffer[rowOffset + x];
+            isEdge := (Abs(i - Form1.IterBuffer[rowOffset + x - 1]) >= 2) or
+                      (Abs(i - Form1.IterBuffer[rowOffset + x + 1]) >= 2) or
+                      (Abs(i - Form1.IterBuffer[rowOffset - Self.Fixmax + x]) >= 2) or
+                      (Abs(i - Form1.IterBuffer[rowOffset + Self.Fixmax + x]) >= 2);
           end;
-          edgeMask[x] := isEdge;
-        end;
 
-        for x := 0 to Self.Fixmax - 1 do
-        begin
-          if not edgeMask[x] then Continue;
-          if Self.fForceTerminate then Exit;
+          if not isEdge then Continue;
 
-          sumR := 0;
-          sumG := 0;
-          sumB := 0;
-          for subIdx := 0 to 3 do
+          sumR := 0; sumG := 0; sumB := 0;
+          for k := 0 to 2 do
           begin
-            jzx := ((x + SUB_OFFSETS[subIdx]) - halfFixmax) * invHalfZoomX + moveXVal;
-            jzy := ((y + SUB_OFFSETS_Y[subIdx]) - halfFiymax) * invHalfZoomY + moveYVal;
-            dzx := 1.0;
-            dzy := 0.0;
-            shade := 1.0;
-            smoothVal := single(Self.jmaxiterations);
-            i := 0;
-
-            while (jzx * jzx + jzy * jzy < BAILOUT2) and (i < Self.jmaxiterations) do
+            for subIdx := 0 to 2 do
             begin
-              if Self.DEM then
+              jzx := ((x + ((2 * subIdx + 1) / 6.0)) - halfFixmax) * invHalfZoomX + moveXVal;
+              jzy := ((y + ((2 * k + 1) / 6.0)) - halfFiymax) * invHalfZoomY + moveYVal;
+              dzx := 1.0;
+              dzy := 0.0;
+              shade := 1.0;
+              smoothVal := single(Self.jmaxiterations);
+              i := 0;
+
+              while (jzx * jzx + jzy * jzy < BAILOUT2) and (i < Self.jmaxiterations) do
               begin
-                tmpD := 2.0 * (jzx * dzx - jzy * dzy);
-                dzy := 2.0 * (jzx * dzy + jzy * dzx);
-                dzx := tmpD;
+                if Self.DEM then
+                begin
+                  tmpD := 2.0 * (jzx * dzx - jzy * dzy);
+                  dzy := 2.0 * (jzx * dzy + jzy * dzx);
+                  dzx := tmpD;
+                end;
+                tmp := jzx * jzx - jzy * jzy + cx;
+                jzy := 2.0 * jzx * jzy + cy;
+                jzx := tmp;
+                Inc(i);
               end;
-              tmp := jzx * jzx - jzy * jzy + cx;
-              jzy := 2.0 * jzx * jzy + cy;
-              jzx := tmp;
-              Inc(i);
+
+              if i < Self.jmaxiterations then
+              begin
+                smoothVal := ComputeSmoothIter(i, Self.jmaxiterations,
+                  jzx * jzx + jzy * jzy);
+                if Self.DEM then
+                  shade := ComputeDEMShade(jzx * jzx + jzy * jzy, dzx *
+                    dzx + dzy * dzy, invHalfZoomX);
+              end;
+
+              if Self.SmoothColor then
+                curCol := LookupSmoothLUT(LUT, smoothVal, Self.jmaxiterations)
+              else
+                curCol := LookupSmoothLUT(LUT, i, Self.jmaxiterations);
+
+              sampleBGR := ApplyDEM(curCol, shade);
+              Inc(sumR, sampleBGR.R);
+              Inc(sumG, sampleBGR.G);
+              Inc(sumB, sampleBGR.B);
             end;
-
-            if i < Self.jmaxiterations then
-            begin
-              smoothVal := ComputeSmoothIter(i, Self.jmaxiterations,
-                jzx * jzx + jzy * jzy);
-              if Self.DEM then
-                shade := ComputeDEMShade(jzx * jzx + jzy * jzy, dzx *
-                  dzx + dzy * dzy, invHalfZoomX);
-            end;
-
-            if Self.SmoothColor then
-              curCol := LookupSmoothLUT(LUT, smoothVal, Self.jmaxiterations)
-            else
-              curCol := LookupSmoothLUT(LUT, i, Self.jmaxiterations);
-
-            sampleBGR := ApplyDEM(curCol, shade);
-            Inc(sumR, sampleBGR.R);
-            Inc(sumG, sampleBGR.G);
-            Inc(sumB, sampleBGR.B);
           end;
 
-          rowPtr[x].R := byte(sumR shr 2);
-          rowPtr[x].G := byte(sumG shr 2);
-          rowPtr[x].B := byte(sumB shr 2);
+          rowPtr[x].R := byte(sumR div 9);
+          rowPtr[x].G := byte(sumG div 9);
+          rowPtr[x].B := byte(sumB div 9);
         end;
 
         InterlockedExchange(fProgressPercent,
@@ -2670,60 +2624,54 @@ begin
         if Self.fForceTerminate then Exit;
 
         rowPtr := Form1.RowPointers[y];
-        if y > Self.fmyiymin then prevRow := Form1.RowPointers[y - 1]
-        else
-          prevRow := nil;
-        if y < Self.fmyiymax - 1 then nextRow := Form1.RowPointers[y + 1]
-        else
-          nextRow := nil;
+        rowOffset := y * Self.Fixmax;
 
         for x := 0 to Self.Fixmax - 1 do
         begin
-          if (prevRow = nil) or (nextRow = nil) or (x = 0) or (x = Self.Fixmax - 1) then
+          if Self.fForceTerminate then Exit;
+
+          if (y = 0) or (y >= Self.Fiymax - 1) or
+             (x = 0) or (x >= Self.Fixmax - 1) or (not saveIter) then
             isEdge := True
           else
           begin
-            curCol := rowPtr[x];
-            isEdge := (not ColorsEqual(curCol, rowPtr[x - 1])) or
-              (not ColorsEqual(curCol, rowPtr[x + 1])) or
-              (not ColorsEqual(curCol, prevRow[x])) or
-              (not ColorsEqual(curCol, nextRow[x]));
+            i := Form1.IterBuffer[rowOffset + x];
+            isEdge := (Abs(i - Form1.IterBuffer[rowOffset + x - 1]) >= 2) or
+                      (Abs(i - Form1.IterBuffer[rowOffset + x + 1]) >= 2) or
+                      (Abs(i - Form1.IterBuffer[rowOffset - Self.Fixmax + x]) >= 2) or
+                      (Abs(i - Form1.IterBuffer[rowOffset + Self.Fixmax + x]) >= 2);
           end;
-          edgeMask[x] := isEdge;
-        end;
 
-        for x := 0 to Self.Fixmax - 1 do
-        begin
-          if not edgeMask[x] then Continue;
-          if Self.fForceTerminate then Exit;
+          if not isEdge then Continue;
 
-          sumR := 0;
-          sumG := 0;
-          sumB := 0;
-          for subIdx := 0 to 3 do
+          sumR := 0; sumG := 0; sumB := 0;
+          for k := 0 to 2 do
           begin
-            dz0Re := ((x + SUB_OFFSETS[subIdx]) - halfFixmax) * stepXVal + refOffX;
-            dz0Im := ((y + SUB_OFFSETS_Y[subIdx]) - halfFiymax) * stepYVal + refOffY;
+            for subIdx := 0 to 2 do
+            begin
+              dz0Re := ((x + ((2 * subIdx + 1) / 6.0)) - halfFixmax) * stepXVal + refOffX;
+              dz0Im := ((y + ((2 * k + 1) / 6.0)) - halfFiymax) * stepYVal + refOffY;
 
-            i := EvalDeepJuliaPoint((x + SUB_OFFSETS[subIdx]) -
-              halfFixmax, (y + SUB_OFFSETS_Y[subIdx]) - halfFiymax,
-              dz0Re, dz0Im, stepXVal, stepXQD, stepYQD, Self.jmaxiterations,
-              shade, smoothVal);
+              i := EvalDeepJuliaPoint((x + ((2 * subIdx + 1) / 6.0)) -
+                halfFixmax, (y + ((2 * k + 1) / 6.0)) - halfFiymax,
+                dz0Re, dz0Im, stepXVal, stepXQD, stepYQD, Self.jmaxiterations,
+                shade, smoothVal);
 
-            if Self.SmoothColor then
-              curCol := LookupSmoothLUT(LUT, smoothVal, Self.jmaxiterations)
-            else
-              curCol := LookupSmoothLUT(LUT, i, Self.jmaxiterations);
+              if Self.SmoothColor then
+                curCol := LookupSmoothLUT(LUT, smoothVal, Self.jmaxiterations)
+              else
+                curCol := LookupSmoothLUT(LUT, i, Self.jmaxiterations);
 
-            sampleBGR := ApplyDEM(curCol, shade);
-            Inc(sumR, sampleBGR.R);
-            Inc(sumG, sampleBGR.G);
-            Inc(sumB, sampleBGR.B);
+              sampleBGR := ApplyDEM(curCol, shade);
+              Inc(sumR, sampleBGR.R);
+              Inc(sumG, sampleBGR.G);
+              Inc(sumB, sampleBGR.B);
+            end;
           end;
 
-          rowPtr[x].R := byte(sumR shr 2);
-          rowPtr[x].G := byte(sumG shr 2);
-          rowPtr[x].B := byte(sumB shr 2);
+          rowPtr[x].R := byte(sumR div 9);
+          rowPtr[x].G := byte(sumG div 9);
+          rowPtr[x].B := byte(sumB div 9);
         end;
 
         InterlockedExchange(fProgressPercent,
@@ -2737,6 +2685,7 @@ begin
   if not Self.fForceTerminate then
     Self.Synchronize(@ThreadFinished);
 end;
+
 
 { TForm1 }
 
@@ -2802,8 +2751,7 @@ begin
     Form1.StopTime := now;
     EnableAllControls;
     ThreadsDone := True;
-    if (not Saving) and DEMCheckBox.Checked then
-       RecolorActiveFractal;
+
   end;
 end;
 
