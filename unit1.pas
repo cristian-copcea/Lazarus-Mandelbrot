@@ -299,6 +299,11 @@ type
       NewValue: smallint; Direction: TUpDownDirection);
   private
     CPU: integer;
+    SysTotalRAMBytes: UInt64;
+    SysAvailRAMBytes: UInt64;
+    SysIs64Bit: Boolean;
+    SysMaxSafeDim: Int64;
+    SysMaxSaveZoom: Integer;
     MouseDownFromMandelbrot: boolean;
     MandelbrotDrawed: boolean;
     Saving: boolean;
@@ -306,6 +311,9 @@ type
     ThreadsDone: boolean;
     TimerSet: (tsJulia, tsMandelbrot);
     VisibleControlPanel: boolean;
+    FadeTimer: TTimer;
+    FadingOut: Boolean;
+    FadeDone: Boolean;
 
     x1, x2, y1, y2: integer;
     cxmin, cxmax, cymin, cymax: TQDouble;
@@ -346,6 +354,8 @@ type
     RowPointers: array of PBGR;
     PerturbData: TPerturbData;
 
+    procedure DetectSystemCapabilities;
+    function GetMaxSafePixels(IsPNG: Boolean): Int64;
     procedure UpdateInfo();
     procedure UpdateInfoNonCommitted(const acx1, acx2, acy1, acy2: TQDouble);
     procedure UpdateDefaultParameters();
@@ -359,6 +369,7 @@ type
     procedure UndoZoom;
     procedure RedoZoom;
     function ShouldHighlightFilament(x, y: Integer): Boolean;
+    procedure FadeTimerTimer(Sender: TObject);
   public
   end;
 
@@ -370,6 +381,22 @@ var
 implementation
 
 {$R *.lfm}
+{$IFDEF WINDOWS}
+type
+  TMemoryStatusEx = packed record
+    dwLength: DWORD;
+    dwMemoryLoad: DWORD;
+    ullTotalPhys: UInt64;
+    ullAvailPhys: UInt64;
+    ullTotalPageFile: UInt64;
+    ullAvailPageFile: UInt64;
+    ullTotalVirtual: UInt64;
+    ullAvailVirtual: UInt64;
+    ullAvailExtendedVirtual: UInt64;
+  end;
+
+function GlobalMemoryStatusEx(var lpBuffer: TMemoryStatusEx): LongBool; stdcall; external 'kernel32.dll';
+{$ENDIF}
 
 { Error-Free Floating-Point Primitives }
 
@@ -2813,6 +2840,164 @@ end;
 function sysconf(i: cint): clong; cdecl; external name 'sysconf';
 {$ENDIF}
 
+procedure TForm1.DetectSystemCapabilities;
+var
+  baseW, baseH, basePixels, maxBmpPixels: Int64;
+{$IFDEF WINDOWS}
+  memStat: TMemoryStatusEx;
+{$ENDIF}
+{$IFDEF UNIX}
+  F: TextFile;
+  line: string;
+  parts: TStringArray;
+  kbVal: UInt64;
+{$ENDIF}
+begin
+  SysIs64Bit := (SizeOf(Pointer) = 8);
+  SysTotalRAMBytes := 8589934592; // 8 GB fallback
+  SysAvailRAMBytes := 4294967296; // 4 GB fallback
+
+  {$IFDEF WINDOWS}
+  memStat.dwLength := SizeOf(TMemoryStatusEx);
+  if GlobalMemoryStatusEx(memStat) then
+  begin
+    SysTotalRAMBytes := memStat.ullTotalPhys;
+    SysAvailRAMBytes := memStat.ullAvailPhys;
+  end;
+  {$ENDIF}
+
+  {$IFDEF UNIX}
+  if FileExists('/proc/meminfo') then
+  begin
+    AssignFile(F, '/proc/meminfo');
+    try
+      Reset(F);
+      while not EOF(F) do
+      begin
+        ReadLn(F, line);
+        if Pos('MemTotal:', line) = 1 then
+        begin
+          parts := line.Split([' '], TStringSplitOptions.ExcludeEmpty);
+          if (Length(parts) >= 2) and TryStrToQWord(parts[1], kbVal) then
+            SysTotalRAMBytes := kbVal * 1024;
+        end
+        else if Pos('MemAvailable:', line) = 1 then
+        begin
+          parts := line.Split([' '], TStringSplitOptions.ExcludeEmpty);
+          if (Length(parts) >= 2) and TryStrToQWord(parts[1], kbVal) then
+            SysAvailRAMBytes := kbVal * 1024;
+        end;
+      end;
+    finally
+      CloseFile(F);
+    end;
+  end;
+  {$ENDIF}
+
+  // Calculate maximum SaveZoom multiplier purely from available system RAM
+  baseW := Max(800, MandelbrotImage.Width);
+  baseH := Max(600, MandelbrotImage.Height);
+  basePixels := baseW * baseH;
+
+  maxBmpPixels := GetMaxSafePixels(False); // Base limit on BMP/JPG (6 bytes/px)
+  SysMaxSaveZoom := Trunc(Sqrt(maxBmpPixels / basePixels));
+
+  if SysMaxSaveZoom < 5 then
+    SysMaxSaveZoom := 5
+  else if SysMaxSaveZoom > 100 then
+    SysMaxSaveZoom := 100;
+
+  // Configure UpDown1 dynamically so the UI reflects what this PC can handle
+  UpDown1.Min := 1;
+  UpDown1.Max := SysMaxSaveZoom;
+end;
+
+
+function TForm1.GetMaxSafePixels(IsPNG: Boolean): Int64;
+var
+  bytesPerPixel, usableRAM: UInt64;
+  {$IFDEF WINDOWS}
+  memStat: TMemoryStatusEx;
+  {$ENDIF}
+  {$IFDEF UNIX}
+  F: TextFile;
+  line: string;
+  parts: TStringArray;
+  kbVal: UInt64;
+  {$ENDIF}
+begin
+
+  // Refresh live available RAM right before export
+  {$IFDEF WINDOWS}
+  memStat.dwLength := SizeOf(TMemoryStatusEx);
+  if GlobalMemoryStatusEx(memStat) then
+    SysAvailRAMBytes := memStat.ullAvailPhys;
+  {$ENDIF}
+  {$IFDEF UNIX}
+  if FileExists('/proc/meminfo') then
+  begin
+    AssignFile(F, '/proc/meminfo');
+    try
+      Reset(F);
+      while not EOF(F) do
+      begin
+        ReadLn(F, line);
+        if Pos('MemAvailable:', line) = 1 then
+        begin
+          parts := line.Split([' '], TStringSplitOptions.ExcludeEmpty);
+          if (Length(parts) >= 2) and TryStrToQWord(parts[1], kbVal) then
+            SysAvailRAMBytes := kbVal * 1024;
+          Break;
+        end;
+      end;
+    finally
+      CloseFile(F);
+    end;
+  end;
+  {$ENDIF}
+  if IsPNG then
+    bytesPerPixel := 10 // RenderBitmap (3B) + SaveImage (3B) + PNG RGBA buffer (4B)
+  else
+    bytesPerPixel := 6; // RenderBitmap (3B) + SaveImage (3B)
+
+  if SysIs64Bit then
+    usableRAM := (SysAvailRAMBytes * 75) div 100 // Use up to 75% of free RAM on 64-bit
+  else
+    usableRAM := Min(UInt64(1073741824), SysAvailRAMBytes div 2); // Cap at 1 GB on 32-bit
+
+  Result := Int64(usableRAM div bytesPerPixel);
+  if Result < 16000000 then
+    Result := 16000000;
+end;
+procedure TForm1.FadeTimerTimer(Sender: TObject);
+begin
+  if not FadingOut then
+  begin
+    // Fade-in at startup
+    if AlphaBlendValue < 240 then
+      AlphaBlendValue := AlphaBlendValue + 15
+    else
+    begin
+      AlphaBlendValue := 255;
+      AlphaBlend := False; // Disable layered window overhead once fully opaque
+      FadeTimer.Enabled := False;
+    end;
+  end
+  else
+  begin
+    // Fade-out on exit
+    if AlphaBlendValue > 15 then
+      AlphaBlendValue := AlphaBlendValue - 15
+    else
+    begin
+      AlphaBlendValue := 0;
+      FadeTimer.Enabled := False;
+      FadeDone := True;
+      Close; // Re-triggers FormCloseQuery with FadeDone = True to finish closing
+    end;
+  end;
+end;
+
 procedure TForm1.FormCreate(Sender: TObject);
 var
   LocalCPU, i: integer;
@@ -2836,10 +3021,13 @@ begin
     end;
   except
   end;
+  DetectSystemCapabilities;
+  Caption := Format('Fractals on %d threads | %d-bit | %.1f GB RAM (Max Save Zoom: x%d)',
+  [CPU, SizeOf(Pointer) * 8, SysTotalRAMBytes / 1073741824.0, SysMaxSaveZoom]);
+
   VisibleControlPanel := True;
   Timer1.Interval := 50;
 
-  Caption := 'Fractals on ' + IntToStr(CPU) + ' threads (256-bit QD + Perturbation)';
   SetLength(MThreads, CPU);
   SetLength(JThreads, CPU);
 
@@ -2913,6 +3101,22 @@ begin
   OnKeyDown := @FormKeyDown;
   ZoomHistoryIndex := -1;
   PushZoomHistory;
+  RadioGroup1.ItemIndex := 0;
+  ixmax := MandelbrotImage.Width;
+  iymax := MandelbrotImage.Height;
+  MandelbrotImage.Picture.Bitmap.SetSize(ixmax, iymax);
+  BitBtn2Click(BitBtn2);
+    // Start completely transparent and fade in smoothly
+  AlphaBlend := True;
+  AlphaBlendValue := 0;
+  FadingOut := False;
+  FadeDone := False;
+
+  FadeTimer := TTimer.Create(Self);
+  FadeTimer.Interval := 60; // ~60 FPS smooth fade (~250 ms total duration)
+  FadeTimer.OnTimer := @FadeTimerTimer;
+  FadeTimer.Enabled := True;
+
 end;
 
 
@@ -3630,25 +3834,24 @@ begin
     updDown: Dec(i);
   end;
   if (i < 1) then i := 1;
-  if (i > 35) then i := 35;
+  if (i > SysMaxSaveZoom) then i := SysMaxSaveZoom;
   ASaveZoom := i;
   Label32.Caption := i.ToString;
-  case i of
-    1..5:
-    begin
-      Label32.Font.Color := clGreen;
-      Label35.Font.Color := clGreen;
-    end;
-    6..10:
-    begin
-      Label32.Font.Color := clOrange;
-      Label35.Font.Color := clOrange;
-    end;
-    11..99:
-    begin
-      Label32.Font.Color := clRed;
-      Label35.Font.Color := clRed;
-    end;
+
+  if i <= (SysMaxSaveZoom div 3) then
+  begin
+    Label32.Font.Color := clGreen;
+    Label35.Font.Color := clGreen;
+  end
+  else if i <= ((SysMaxSaveZoom * 2) div 3) then
+  begin
+    Label32.Font.Color := clOrange;
+    Label35.Font.Color := clOrange;
+  end
+  else
+  begin
+    Label32.Font.Color := clRed;
+    Label35.Font.Color := clRed;
   end;
 end;
 function TForm1.ShouldHighlightFilament(x, y: Integer): Boolean;
@@ -3922,14 +4125,12 @@ begin
 end;
 
 procedure TForm1.BitBtn3Click(Sender: TObject);
-const
-  MAX_SAFE_DIM = 32000;      // Windows GDI safe max dimension
-  MAX_SAFE_PIXELS = 250000000;  // 250 MP (~750 MB bitmap + ~1 GB PNG encoder)
 var
   Jpg: TJPEGImage;
   Png: TPortableNetworkGraphic;
   oldixmax, oldiymax: integer;
   targetWidth, targetHeight: int64;
+  maxSafePixels: int64;
   ext: string;
   srcBitmap: TBitmap;
 begin
@@ -3944,20 +4145,6 @@ begin
   begin
     targetWidth := int64(JuliaImage.Width) * ASaveZoom;
     targetHeight := int64(JuliaImage.Height) * ASaveZoom;
-  end;
-
-  // Guard against Windows GDI CreateDIBSection / out-of-memory failures
-  if (targetWidth > MAX_SAFE_DIM) or (targetHeight > MAX_SAFE_DIM) or
-    (targetWidth * targetHeight > MAX_SAFE_PIXELS) then
-  begin
-    MessageBox(0,
-      PChar('Requested resolution (' + IntToStr(targetWidth) + ' x ' +
-      IntToStr(targetHeight) + ' = ' + FloatToStrF(
-      (targetWidth * targetHeight) / 1e6, ffFixed, 4, 1) +
-      ' MP) exceeds the safe Windows GDI / RAM limit (250 MP / 32,000 px).' +
-      LineEnding + 'Please lower the Save Zoom multiplier and try again.'),
-      PChar('Image Too Large'), MB_ICONWARNING);
-    Exit;
   end;
 
   DisableAllControls;
@@ -4000,6 +4187,20 @@ begin
     if SaveDialog1.Execute then
     begin
       ext := LowerCase(ExtractFileExt(SaveDialog1.FileName));
+      maxSafePixels := GetMaxSafePixels((SaveDialog1.FilterIndex = 3) or (ext = '.png'));
+
+      if (targetWidth * targetHeight) > maxSafePixels then
+      begin
+        MessageBox(0,
+          PChar(Format('Requested resolution (%d x %d = %.1f MP) exceeds the safe memory limit for your system''s available RAM (%.1f GB free -> %.1f MP max).',
+            [targetWidth, targetHeight, (targetWidth * targetHeight) / 1e6,
+             SysAvailRAMBytes / 1073741824.0, maxSafePixels / 1e6])),
+          PChar('Not Enough Free Memory'), MB_ICONWARNING);
+        Exit;
+      end;
+
+      Screen.Cursor := crHourGlass;
+      Application.ProcessMessages;
 
       if ASaveZoom <> 1 then
       begin
@@ -4035,17 +4236,23 @@ begin
 
       if (SaveDialog1.FilterIndex = 3) or (ext = '.png') then
       begin
+        Label31.Caption := 'Encoding lossless PNG file...';
+        Application.ProcessMessages;
         Png.Assign(srcBitmap);
         Png.SaveToFile(SaveDialog1.FileName);
       end
       else if (SaveDialog1.FilterIndex = 2) or (ext = '.jpg') or (ext = '.jpeg') then
       begin
+        Label31.Caption := 'Encoding JPEG file...';
+        Application.ProcessMessages;
         Jpg.Assign(srcBitmap);
         Jpg.CompressionQuality := 100;
         Jpg.SaveToFile(SaveDialog1.FileName);
       end
       else
       begin
+        Label31.Caption := 'Writing BMP file...';
+        Application.ProcessMessages;
         srcBitmap.SaveToFile(SaveDialog1.FileName);
       end;
 
@@ -4060,16 +4267,19 @@ begin
         Form2.button.Top := Form2.Height + 1;
       end;
 
+      Screen.Cursor := crDefault;
       MessageBox(0, PChar('The file ' + SaveDialog1.FileName + ' was created.'),
         PChar('Image saved'), MB_ICONINFORMATION);
     end;
   finally
+    Screen.Cursor := crDefault;
     Png.Free;
     Jpg.Free;
     Saving := False;
     EnableAllControls;
   end;
 end;
+
 
 procedure TForm1.DEMCheckBoxChange(Sender: TObject);
 begin
@@ -4128,9 +4338,23 @@ end;
 
 procedure TForm1.FormCloseQuery(Sender: TObject; var CanClose: boolean);
 begin
-  Timer1.Enabled := False;
-  CleanupThreads;
-  CanClose := True;
+  if FadeDone then
+  begin
+    CanClose := True;
+    Exit;
+  end;
+
+  CanClose := False;
+  if not FadingOut then
+  begin
+    Timer1.Enabled := False;
+    CleanupThreads;
+    FadingOut := True;
+    AlphaBlend := True;
+    AlphaBlendValue := 255;
+    FadeTimer.Enabled := True;
+  end;
 end;
+
 
 end.
