@@ -98,34 +98,21 @@ type
     constructor Create(CreateSuspended: boolean; ParamThreadNumber: integer;
       MInitRecord: TMInitParam);
     procedure InitTerminate;
-    property CPU: integer read fMInitParam.CPU
-      write fMInitParam.CPU;
-    property Fcxmin: TQDouble read fMInitParam.Fcxmin
-      write fMInitParam.Fcxmin;
-    property Fcxmax: TQDouble read fMInitParam.Fcxmax
-      write fMInitParam.Fcxmax;
-    property Fcymin: TQDouble read fMInitParam.Fcymin
-      write fMInitParam.Fcymin;
-    property Fcymax: TQDouble read fMInitParam.Fcymax
-      write fMInitParam.Fcymax;
-    property Fixmax: int64 read fMInitParam.Fixmax
-      write fMInitParam.Fixmax;
-    property Fiymax: int64 read fMInitParam.Fiymax
-      write fMInitParam.Fiymax;
+    property CPU: integer read fMInitParam.CPU write fMInitParam.CPU;
+    property Fcxmin: TQDouble read fMInitParam.Fcxmin write fMInitParam.Fcxmin;
+    property Fcxmax: TQDouble read fMInitParam.Fcxmax write fMInitParam.Fcxmax;
+    property Fcymin: TQDouble read fMInitParam.Fcymin write fMInitParam.Fcymin;
+    property Fcymax: TQDouble read fMInitParam.Fcymax write fMInitParam.Fcymax;
+    property Fixmax: int64 read fMInitParam.Fixmax write fMInitParam.Fixmax;
+    property Fiymax: int64 read fMInitParam.Fiymax write fMInitParam.Fiymax;
     property MaxIterations: integer read fMInitParam.MaxIterations
       write fMInitParam.MaxIterations;
-    property SaveZoom: integer read fMInitParam.SaveZoom
-      write fMInitParam.SaveZoom;
-    property Pallette: integer read fMInitParam.Pallette
-      write fMInitParam.Pallette;
-    property SSAA: boolean read fMInitParam.SSAA
-      write fMInitParam.SSAA;
-    property DEM: boolean read fMInitParam.DEM
-      write fMInitParam.DEM;
-    property ThreadNumber: integer read fThreadNumber
-      write fThreadNumber;
-    property ForceTerminate: boolean read fForceTerminate
-      write fForceTerminate;
+    property SaveZoom: integer read fMInitParam.SaveZoom write fMInitParam.SaveZoom;
+    property Pallette: integer read fMInitParam.Pallette write fMInitParam.Pallette;
+    property SSAA: boolean read fMInitParam.SSAA write fMInitParam.SSAA;
+    property DEM: boolean read fMInitParam.DEM write fMInitParam.DEM;
+    property ThreadNumber: integer read fThreadNumber write fThreadNumber;
+    property ForceTerminate: boolean read fForceTerminate write fForceTerminate;
     property ProgressPercent: integer read fProgressPercent;
     property PhaseOffset: integer read fMInitParam.PhaseOffset
       write fMInitParam.PhaseOffset;
@@ -152,36 +139,22 @@ type
     constructor Create(CreateSuspended: boolean; ParamThreadNumber: integer;
       JInitRecord: TJInitParam);
     procedure InitTerminate;
-    property CPU: integer read fJInitParam.CPU
-      write fJInitParam.CPU;
-    property SaveZoom: integer read fJInitParam.SaveZoom
-      write fJInitParam.SaveZoom;
-    property Fixmax: int64 read fJInitParam.Fixmax
-      write fJInitParam.Fixmax;
-    property Fiymax: int64 read fJInitParam.Fiymax
-      write fJInitParam.Fiymax;
-    property jcx: TQDouble read fJInitParam.jcx
-      write fJInitParam.jcx;
-    property jcy: TQDouble read fJInitParam.jcy
-      write fJInitParam.jcy;
-    property zoom: TQDouble read fJInitParam.zoom
-      write fJInitParam.zoom;
-    property MoveX: TQDouble read fJInitParam.MoveX
-      write fJInitParam.MoveX;
-    property MoveY: TQDouble read fJInitParam.MoveY
-      write fJInitParam.MoveY;
+    property CPU: integer read fJInitParam.CPU write fJInitParam.CPU;
+    property SaveZoom: integer read fJInitParam.SaveZoom write fJInitParam.SaveZoom;
+    property Fixmax: int64 read fJInitParam.Fixmax write fJInitParam.Fixmax;
+    property Fiymax: int64 read fJInitParam.Fiymax write fJInitParam.Fiymax;
+    property jcx: TQDouble read fJInitParam.jcx write fJInitParam.jcx;
+    property jcy: TQDouble read fJInitParam.jcy write fJInitParam.jcy;
+    property zoom: TQDouble read fJInitParam.zoom write fJInitParam.zoom;
+    property MoveX: TQDouble read fJInitParam.MoveX write fJInitParam.MoveX;
+    property MoveY: TQDouble read fJInitParam.MoveY write fJInitParam.MoveY;
     property jmaxiterations: integer read fJInitParam.jmaxiterations
       write fJInitParam.jmaxiterations;
-    property Pallette: integer read fJInitParam.Pallette
-      write fJInitParam.Pallette;
-    property SSAA: boolean read fJInitParam.SSAA
-      write fJInitParam.SSAA;
-    property DEM: boolean read fJInitParam.DEM
-      write fJInitParam.DEM;
-    property ThreadNumber: integer read fThreadNumber
-      write fThreadNumber;
-    property ForceTerminate: boolean read fForceTerminate
-      write fForceTerminate;
+    property Pallette: integer read fJInitParam.Pallette write fJInitParam.Pallette;
+    property SSAA: boolean read fJInitParam.SSAA write fJInitParam.SSAA;
+    property DEM: boolean read fJInitParam.DEM write fJInitParam.DEM;
+    property ThreadNumber: integer read fThreadNumber write fThreadNumber;
+    property ForceTerminate: boolean read fForceTerminate write fForceTerminate;
     property ProgressPercent: integer read fProgressPercent;
     property PhaseOffset: integer read fJInitParam.PhaseOffset
       write fJInitParam.PhaseOffset;
@@ -195,6 +168,7 @@ type
   TForm1 = class(TForm)
     BitBtn2: TBitBtn;
     BitBtn3: TBitBtn;
+    FilamentColorBtn: TPanel;
     SmoothColorCheckBox: TCheckBox;
     DEMCheckBox: TCheckBox;
     MSSAACheckBox: TCheckBox;
@@ -270,6 +244,8 @@ type
     procedure DEMCheckBoxChange(Sender: TObject);
     procedure DensityTrackBarChange(Sender: TObject);
     procedure Edit1Change(Sender: TObject);
+    procedure FilamentColorBtnMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: integer);
     procedure FormCloseQuery(Sender: TObject; var CanClose: boolean);
     procedure FormCreate(Sender: TObject);
     procedure FormKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
@@ -297,13 +273,13 @@ type
     procedure UndoZoom(Sender: TObject);
     procedure UpDown1ChangingEx(Sender: TObject; var AllowChange: boolean;
       NewValue: smallint; Direction: TUpDownDirection);
+    procedure FilamentColorBtnClick(Sender: TObject);
   private
     CPU: integer;
-    SysTotalRAMBytes: UInt64;
-    SysAvailRAMBytes: UInt64;
-    SysIs64Bit: Boolean;
-    SysMaxSafeDim: Int64;
-    SysMaxSaveZoom: Integer;
+    SysTotalRAMBytes: uint64;
+    SysAvailRAMBytes: uint64;
+    SysIs64Bit: boolean;
+    SysMaxSaveZoom: integer;
     MouseDownFromMandelbrot: boolean;
     MandelbrotDrawed: boolean;
     Saving: boolean;
@@ -312,8 +288,10 @@ type
     TimerSet: (tsJulia, tsMandelbrot);
     VisibleControlPanel: boolean;
     FadeTimer: TTimer;
-    FadingOut: Boolean;
-    FadeDone: Boolean;
+    FadingOut: boolean;
+    FadeDone: boolean;
+    BaseColorBuffer: array of TBGR;
+    BaseColorsDirty: boolean;
 
     x1, x2, y1, y2: integer;
     cxmin, cxmax, cymin, cymax: TQDouble;
@@ -341,7 +319,7 @@ type
     IterBufMaxIter: integer;
     IterBufIsMandelbrot: boolean;
     DEMFactorBuffer: array of single; // 0.0..1.0 filament shade factor per pixel
-    DEMHasValidData: Boolean;
+    DEMHasValidData: boolean;
     SmoothIterBuffer: array of single;
 
     ZoomHistory: array of TZoomState;
@@ -355,7 +333,7 @@ type
     PerturbData: TPerturbData;
 
     procedure DetectSystemCapabilities;
-    function GetMaxSafePixels(IsPNG: Boolean): Int64;
+    function GetMaxSafePixels(IsPNG: boolean): int64;
     procedure UpdateInfo();
     procedure UpdateInfoNonCommitted(const acx1, acx2, acy1, acy2: TQDouble);
     procedure UpdateDefaultParameters();
@@ -368,19 +346,22 @@ type
     procedure ApplyZoomState(const State: TZoomState);
     procedure UndoZoom;
     procedure RedoZoom;
-    function ShouldHighlightFilament(x, y: Integer): Boolean;
+    function ShouldHighlightFilament(x, y: integer): boolean;
     procedure FadeTimerTimer(Sender: TObject);
+    procedure UpdateFilamentColorSwatch;
+    procedure ApplyDEMOverlayToBitmap(Bmp: TBitmap);
   public
   end;
 
 var
   Form1: TForm1;
   FilamentColor: TBGR = (B: 30; G: 20; R: 255); // Vivid ruby red (change anytime!)
-  FilamentGlow: Single = 0.85;                   // 0.0..1.0 highlight intensity
+  FilamentGlow: single = 0.85;                   // 0.0..1.0 highlight intensity
 
 implementation
 
 {$R *.lfm}
+
 {$IFDEF WINDOWS}
 type
   TMemoryStatusEx = packed record
@@ -750,8 +731,8 @@ begin
 end;
 
 
-function BuildPaletteLUT(MaxIter, PaletteIndex: integer;
-  PhaseOffset: integer = 0; ColorDensity: double = 1.0): TBGRPalette;
+function BuildPaletteLUT(MaxIter, PaletteIndex: integer; PhaseOffset: integer = 0;
+  ColorDensity: double = 1.0): TBGRPalette;
 var
   k, totalEntries: integer;
   shiftedPos, t, angle, interiorAngle: double;
@@ -1445,9 +1426,8 @@ begin
       smooth4[k] := single(MaxIter);
 end;
 
-procedure BuildJuliaPerturbationData(
-  const moveX, moveY, jcx, jcy: TQDouble; zoomVal: double;
-  MaxIter: integer; out PData: TPerturbData);
+procedure BuildJuliaPerturbationData(const moveX, moveY, jcx, jcy: TQDouble;
+  zoomVal: double; MaxIter: integer; out PData: TPerturbData);
 var
   zxQD, zyQD, zx2QD, zy2QD: TQDouble;
   bestXQD, bestYQD, candXQD, candYQD: TQDouble;
@@ -1688,10 +1668,11 @@ begin
   end;
 end;
 
-procedure AdjustZoomBoxAspect(ax1, ay1: Integer; var ax2, ay2: Integer; canvasW, canvasH: Integer);
+procedure AdjustZoomBoxAspect(ax1, ay1: integer; var ax2, ay2: integer;
+  canvasW, canvasH: integer);
 var
-  dx, dy, absDx, absDy, aspect: Double;
-  signX, signY: Integer;
+  dx, dy, absDx, absDy, aspect: double;
+  signX, signY: integer;
 begin
   if (canvasW <= 0) or (canvasH <= 0) then Exit;
   dx := ax2 - ax1;
@@ -1700,8 +1681,12 @@ begin
   absDy := Abs(dy);
   if (absDx < 2) and (absDy < 2) then Exit;
 
-  if dx >= 0 then signX := 1 else signX := -1;
-  if dy >= 0 then signY := 1 else signY := -1;
+  if dx >= 0 then signX := 1
+  else
+    signX := -1;
+  if dy >= 0 then signY := 1
+  else
+    signY := -1;
 
   aspect := canvasW / canvasH;
   if (absDx / absDy) > aspect then
@@ -1759,21 +1744,6 @@ end;
 procedure TMyMandelbrotThread.DoMandelBrot;
 const
   BAILOUT2 = 256.0;
-
-  function ApplyDEM(const col: TBGR; shade: single): TBGR; inline;
-  var
-    glow: single;
-  begin
-    if shade >= 1.0 then
-      Result := col
-    else
-    begin
-      glow := (1.0 - shade) * FilamentGlow;
-      Result.R := byte(Round(col.R + (FilamentColor.R - col.R) * glow));
-      Result.G := byte(Round(col.G + (FilamentColor.G - col.G) * glow));
-      Result.B := byte(Round(col.B + (FilamentColor.B - col.B) * glow));
-    end;
-  end;
 
   function EvalDeepPoint(const cxQD, cyQD: TQDouble; pixelSize: double;
     maxIter: integer; out outShade, outSmooth: single): integer; inline;
@@ -1891,7 +1861,8 @@ begin
   end;
 
   maxiteration := Self.MaxIterations;
-  LUT := BuildPaletteLUT(maxiteration, Self.Pallette, Self.PhaseOffset, Self.ColorDensity);
+  LUT := BuildPaletteLUT(maxiteration, Self.Pallette, Self.PhaseOffset,
+    Self.ColorDensity);
   saveIter := (not Form1.Saving) and (Length(Form1.IterBuffer) =
     Self.Fixmax * Self.Fiymax);
 
@@ -2033,7 +2004,7 @@ begin
         else
           curCol := LookupSmoothLUT(LUT, iteration, maxiteration);
 
-        rowPtr[localix] := ApplyDEM(curCol, shade);
+        rowPtr[localix] := curCol;
         if saveIter then
         begin
           Form1.IterBuffer[rowOffset + localix] := iteration;
@@ -2064,86 +2035,95 @@ begin
           if Self.fForceTerminate then Exit;
 
           if (localiy = 0) or (localiy >= Self.Fiymax - 1) or
-             (localix = 0) or (localix >= Self.Fixmax - 1) or (not saveIter) then
+            (localix = 0) or (localix >= Self.Fixmax - 1) or (not saveIter) then
             isEdge := True
           else
           begin
             iteration := Form1.IterBuffer[rowOffset + localix];
-            isEdge := (Abs(iteration - Form1.IterBuffer[rowOffset + localix - 1]) >= 2) or
-                      (Abs(iteration - Form1.IterBuffer[rowOffset + localix + 1]) >= 2) or
-                      (Abs(iteration - Form1.IterBuffer[rowOffset - Self.Fixmax + localix]) >= 2) or
-                      (Abs(iteration - Form1.IterBuffer[rowOffset + Self.Fixmax + localix]) >= 2);
+            isEdge := (Abs(iteration - Form1.IterBuffer[rowOffset + localix - 1]) >=
+              2) or (Abs(iteration - Form1.IterBuffer[rowOffset +
+              localix + 1]) >=
+              2) or (Abs(iteration - Form1.IterBuffer[rowOffset -
+              Self.Fixmax + localix]) >= 2) or
+              (Abs(iteration - Form1.IterBuffer[rowOffset +
+              Self.Fixmax + localix]) >= 2);
           end;
 
           if not isEdge then Continue;
           cx := QDToDouble(Self.Fcxmin) + localix * pixelwidth;
-          sumR := 0; sumG := 0; sumB := 0;
+          sumR := 0;
+          sumG := 0;
+          sumB := 0;
           for k := 0 to 2 do
           begin
-          subCy := cy + ((2 * k + 1) / 6.0) * pixelheight;
-          cy2 := subCy * subCy;
-          for subIdx := 0 to 2 do
-          begin
-          subCx := cx + ((2 * subIdx + 1) / 6.0) * pixelwidth;
-          shade := 1.0;
-          smoothVal := single(maxiteration);
-          dx := subCx + 1.0;
-          if (dx * dx + cy2) < 0.0625 then
-          iteration := maxiteration
-          else
-          begin
-          dx := subCx - 0.25;
-          q := dx * dx + cy2;
-          if (q * (q + dx)) < (0.25 * cy2) then
-          iteration := maxiteration
-          else
-          begin
-          zx := 0.0; zy := 0.0; zx2 := 0.0; zy2 := 0.0;
-          dzx := 0.0; dzy := 0.0;
-          iteration := 0;
-          while (iteration < maxiteration) and (zx2 + zy2 < BAILOUT2) do
-          begin
-          if Self.DEM then
-          begin
-          tmpD := 2.0 * (zx * dzx - zy * dzy) + 1.0;
-          dzy := 2.0 * (zx * dzy + zy * dzx);
-          dzx := tmpD;
-          end;
-          zy := 2.0 * zx * zy + subCy;
-          zx := zx2 - zy2 + subCx;
-          zx2 := zx * zx;
-          zy2 := zy * zy;
-          Inc(iteration);
-          end;
-          if iteration < maxiteration then
-          begin
-          smoothVal := ComputeSmoothIter(iteration, maxiteration, zx2 + zy2);
-          if Self.DEM then
-          shade := ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
-          end;
-          end;
-          end;
-          if Self.SmoothColor then
-          curCol := LookupSmoothLUT(LUT, smoothVal, maxiteration)
-          else
-          curCol := LookupSmoothLUT(LUT, iteration, maxiteration);
-          sampleBGR := ApplyDEM(curCol, shade);
-          Inc(sumR, sampleBGR.R);
-          Inc(sumG, sampleBGR.G);
-          Inc(sumB, sampleBGR.B);
-          end;
+            subCy := cy + ((2 * k + 1) / 6.0) * pixelheight;
+            cy2 := subCy * subCy;
+            for subIdx := 0 to 2 do
+            begin
+              subCx := cx + ((2 * subIdx + 1) / 6.0) * pixelwidth;
+              shade := 1.0;
+              smoothVal := single(maxiteration);
+              dx := subCx + 1.0;
+              if (dx * dx + cy2) < 0.0625 then
+                iteration := maxiteration
+              else
+              begin
+                dx := subCx - 0.25;
+                q := dx * dx + cy2;
+                if (q * (q + dx)) < (0.25 * cy2) then
+                  iteration := maxiteration
+                else
+                begin
+                  zx := 0.0;
+                  zy := 0.0;
+                  zx2 := 0.0;
+                  zy2 := 0.0;
+                  dzx := 0.0;
+                  dzy := 0.0;
+                  iteration := 0;
+                  while (iteration < maxiteration) and (zx2 + zy2 < BAILOUT2) do
+                  begin
+                    if Self.DEM then
+                    begin
+                      tmpD := 2.0 * (zx * dzx - zy * dzy) + 1.0;
+                      dzy := 2.0 * (zx * dzy + zy * dzx);
+                      dzx := tmpD;
+                    end;
+                    zy := 2.0 * zx * zy + subCy;
+                    zx := zx2 - zy2 + subCx;
+                    zx2 := zx * zx;
+                    zy2 := zy * zy;
+                    Inc(iteration);
+                  end;
+                  if iteration < maxiteration then
+                  begin
+                    smoothVal := ComputeSmoothIter(iteration, maxiteration, zx2 + zy2);
+                    if Self.DEM then
+                      shade := ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
+                  end;
+                end;
+              end;
+              if Self.SmoothColor then
+                curCol := LookupSmoothLUT(LUT, smoothVal, maxiteration)
+              else
+                curCol := LookupSmoothLUT(LUT, iteration, maxiteration);
+              sampleBGR := curCol;
+              Inc(sumR, sampleBGR.R);
+              Inc(sumG, sampleBGR.G);
+              Inc(sumB, sampleBGR.B);
+            end;
           end;
           rowPtr[localix].R := byte(sumR div 9);
           rowPtr[localix].G := byte(sumG div 9);
           rowPtr[localix].B := byte(sumB div 9);
-          end;
-          InterlockedExchange(fProgressPercent,
+        end;
+        InterlockedExchange(fProgressPercent,
           (100 * (chunkHeight + (localiy - Self.fmyiymin + 1))) div totalSteps);
-          InterlockedIncrement(Form1.CompletedRows);
-          end;
-          end;
-          end
-    else
+        InterlockedIncrement(Form1.CompletedRows);
+      end;
+    end;
+  end
+  else
   begin
     for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
@@ -2166,7 +2146,7 @@ begin
         else
           curCol := LookupSmoothLUT(LUT, iteration, maxiteration);
 
-        rowPtr[localix] := ApplyDEM(curCol, shade);
+        rowPtr[localix] := curCol;
         if saveIter then
         begin
           Form1.IterBuffer[rowOffset + localix] := iteration;
@@ -2196,21 +2176,26 @@ begin
           if Self.fForceTerminate then Exit;
 
           if (localiy = 0) or (localiy >= Self.Fiymax - 1) or
-             (localix = 0) or (localix >= Self.Fixmax - 1) or (not saveIter) then
+            (localix = 0) or (localix >= Self.Fixmax - 1) or (not saveIter) then
             isEdge := True
           else
           begin
             iteration := Form1.IterBuffer[rowOffset + localix];
-            isEdge := (Abs(iteration - Form1.IterBuffer[rowOffset + localix - 1]) >= 2) or
-                      (Abs(iteration - Form1.IterBuffer[rowOffset + localix + 1]) >= 2) or
-                      (Abs(iteration - Form1.IterBuffer[rowOffset - Self.Fixmax + localix]) >= 2) or
-                      (Abs(iteration - Form1.IterBuffer[rowOffset + Self.Fixmax + localix]) >= 2);
+            isEdge := (Abs(iteration - Form1.IterBuffer[rowOffset + localix - 1]) >=
+              2) or (Abs(iteration - Form1.IterBuffer[rowOffset +
+              localix + 1]) >=
+              2) or (Abs(iteration - Form1.IterBuffer[rowOffset -
+              Self.Fixmax + localix]) >= 2) or
+              (Abs(iteration - Form1.IterBuffer[rowOffset +
+              Self.Fixmax + localix]) >= 2);
           end;
 
           if not isEdge then Continue;
 
           cxQD := QDAdd(Self.Fcxmin, QDMulDouble(pixelwidthQD, localix));
-          sumR := 0; sumG := 0; sumB := 0;
+          sumR := 0;
+          sumG := 0;
+          sumB := 0;
 
           for k := 0 to 2 do
           begin
@@ -2226,7 +2211,7 @@ begin
               else
                 curCol := LookupSmoothLUT(LUT, iteration, maxiteration);
 
-              sampleBGR := ApplyDEM(curCol, shade);
+              sampleBGR := curCol;
               Inc(sumR, sampleBGR.R);
               Inc(sumG, sampleBGR.G);
               Inc(sumB, sampleBGR.B);
@@ -2298,20 +2283,6 @@ procedure TMyJuliaThread.DoJulia;
 const
   BAILOUT2 = 256.0;
 
-  function ApplyDEM(const col: TBGR; shade: single): TBGR; inline;
-  var
-    glow: single;
-  begin
-    if shade >= 1.0 then
-      Result := col
-    else
-    begin
-      glow := (1.0 - shade) * FilamentGlow;
-      Result.R := byte(Round(col.R + (FilamentColor.R - col.R) * glow));
-      Result.G := byte(Round(col.G + (FilamentColor.G - col.G) * glow));
-      Result.B := byte(Round(col.B + (FilamentColor.B - col.B) * glow));
-    end;
-  end;
 
   function EvalDeepJuliaPoint(pxOffset, pyOffset, dz0Re, dz0Im, pixelSize: double;
   const stepXQD, stepYQD: TQDouble; maxIter: integer;
@@ -2437,10 +2408,12 @@ begin
   invHalfZoomX := 2.0 / (0.5 * zoomVal * Self.Fixmax);
   invHalfZoomY := 2.0 / (0.5 * zoomVal * Self.Fiymax);
 
-  useHighPrec := (Abs(invHalfZoomX) < 1e-13) or (Abs(invHalfZoomY) < 1e-13);
+  useHighPrec := (Abs(invHalfZoomX) < 1e-9) or (Abs(invHalfZoomY) < 1e-9);
 
-  LUT := BuildPaletteLUT(Self.jmaxiterations, Self.Pallette, Self.PhaseOffset, Self.ColorDensity);
-  saveIter := (not Form1.Saving) and (Length(Form1.IterBuffer) = Self.Fixmax * Self.Fiymax);
+  LUT := BuildPaletteLUT(Self.jmaxiterations, Self.Pallette, Self.PhaseOffset,
+    Self.ColorDensity);
+  saveIter := (not Form1.Saving) and (Length(Form1.IterBuffer) =
+    Self.Fixmax * Self.Fiymax);
 
 
 
@@ -2502,7 +2475,7 @@ begin
         else
           curCol := LookupSmoothLUT(LUT, i, Self.jmaxiterations);
 
-        rowPtr[x] := ApplyDEM(curCol, shade);
+        rowPtr[x] := curCol;
         if saveIter then
         begin
           Form1.IterBuffer[rowOffset + x] := i;
@@ -2530,26 +2503,29 @@ begin
         begin
           if Self.fForceTerminate then Exit;
 
-          if (y = 0) or (y >= Self.Fiymax - 1) or
-             (x = 0) or (x >= Self.Fixmax - 1) or (not saveIter) then
+          if (y = 0) or (y >= Self.Fiymax - 1) or (x = 0) or
+            (x >= Self.Fixmax - 1) or (not saveIter) then
             isEdge := True
           else
           begin
             i := Form1.IterBuffer[rowOffset + x];
             isEdge := (Abs(i - Form1.IterBuffer[rowOffset + x - 1]) >= 2) or
-                      (Abs(i - Form1.IterBuffer[rowOffset + x + 1]) >= 2) or
-                      (Abs(i - Form1.IterBuffer[rowOffset - Self.Fixmax + x]) >= 2) or
-                      (Abs(i - Form1.IterBuffer[rowOffset + Self.Fixmax + x]) >= 2);
+              (Abs(i - Form1.IterBuffer[rowOffset + x + 1]) >= 2) or
+              (Abs(i - Form1.IterBuffer[rowOffset - Self.Fixmax + x]) >= 2) or
+              (Abs(i - Form1.IterBuffer[rowOffset + Self.Fixmax + x]) >= 2);
           end;
 
           if not isEdge then Continue;
 
-          sumR := 0; sumG := 0; sumB := 0;
+          sumR := 0;
+          sumG := 0;
+          sumB := 0;
           for k := 0 to 2 do
           begin
             for subIdx := 0 to 2 do
             begin
-              jzx := ((x + ((2 * subIdx + 1) / 6.0)) - halfFixmax) * invHalfZoomX + moveXVal;
+              jzx := ((x + ((2 * subIdx + 1) / 6.0)) - halfFixmax) *
+                invHalfZoomX + moveXVal;
               jzy := ((y + ((2 * k + 1) / 6.0)) - halfFiymax) * invHalfZoomY + moveYVal;
               dzx := 1.0;
               dzy := 0.0;
@@ -2576,8 +2552,8 @@ begin
                 smoothVal := ComputeSmoothIter(i, Self.jmaxiterations,
                   jzx * jzx + jzy * jzy);
                 if Self.DEM then
-                  shade := ComputeDEMShade(jzx * jzx + jzy * jzy, dzx *
-                    dzx + dzy * dzy, invHalfZoomX);
+                  shade := ComputeDEMShade(jzx * jzx + jzy * jzy,
+                    dzx * dzx + dzy * dzy, invHalfZoomX);
               end;
 
               if Self.SmoothColor then
@@ -2585,7 +2561,7 @@ begin
               else
                 curCol := LookupSmoothLUT(LUT, i, Self.jmaxiterations);
 
-              sampleBGR := ApplyDEM(curCol, shade);
+              sampleBGR := curCol;
               Inc(sumR, sampleBGR.R);
               Inc(sumG, sampleBGR.G);
               Inc(sumB, sampleBGR.B);
@@ -2642,7 +2618,7 @@ begin
         else
           curCol := LookupSmoothLUT(LUT, i, Self.jmaxiterations);
 
-        rowPtr[x] := ApplyDEM(curCol, shade);
+        rowPtr[x] := curCol;
         if saveIter then
         begin
           Form1.IterBuffer[rowOffset + x] := i;
@@ -2670,26 +2646,29 @@ begin
         begin
           if Self.fForceTerminate then Exit;
 
-          if (y = 0) or (y >= Self.Fiymax - 1) or
-             (x = 0) or (x >= Self.Fixmax - 1) or (not saveIter) then
+          if (y = 0) or (y >= Self.Fiymax - 1) or (x = 0) or
+            (x >= Self.Fixmax - 1) or (not saveIter) then
             isEdge := True
           else
           begin
             i := Form1.IterBuffer[rowOffset + x];
             isEdge := (Abs(i - Form1.IterBuffer[rowOffset + x - 1]) >= 2) or
-                      (Abs(i - Form1.IterBuffer[rowOffset + x + 1]) >= 2) or
-                      (Abs(i - Form1.IterBuffer[rowOffset - Self.Fixmax + x]) >= 2) or
-                      (Abs(i - Form1.IterBuffer[rowOffset + Self.Fixmax + x]) >= 2);
+              (Abs(i - Form1.IterBuffer[rowOffset + x + 1]) >= 2) or
+              (Abs(i - Form1.IterBuffer[rowOffset - Self.Fixmax + x]) >= 2) or
+              (Abs(i - Form1.IterBuffer[rowOffset + Self.Fixmax + x]) >= 2);
           end;
 
           if not isEdge then Continue;
 
-          sumR := 0; sumG := 0; sumB := 0;
+          sumR := 0;
+          sumG := 0;
+          sumB := 0;
           for k := 0 to 2 do
           begin
             for subIdx := 0 to 2 do
             begin
-              dz0Re := ((x + ((2 * subIdx + 1) / 6.0)) - halfFixmax) * stepXVal + refOffX;
+              dz0Re := ((x + ((2 * subIdx + 1) / 6.0)) - halfFixmax) *
+                stepXVal + refOffX;
               dz0Im := ((y + ((2 * k + 1) / 6.0)) - halfFiymax) * stepYVal + refOffY;
 
               i := EvalDeepJuliaPoint((x + ((2 * subIdx + 1) / 6.0)) -
@@ -2702,7 +2681,7 @@ begin
               else
                 curCol := LookupSmoothLUT(LUT, i, Self.jmaxiterations);
 
-              sampleBGR := ApplyDEM(curCol, shade);
+              sampleBGR := curCol;
               Inc(sumR, sampleBGR.R);
               Inc(sumG, sampleBGR.G);
               Inc(sumB, sampleBGR.B);
@@ -2761,13 +2740,37 @@ end;
 
 procedure TForm1.OnRenderThreadDone;
 var
-  remaining: integer;
+  remaining, y: integer;
+  rowPtr: PBGR;
 begin
+
   remaining := InterlockedDecrement(ActiveRenderThreads);
   if remaining <= 0 then
   begin
     if Assigned(RenderBitmap) then
     begin
+      if not Saving then
+      begin
+        // Cache the clean 1x or 3x3 SSAA base image before overlaying DEM filaments
+        SetLength(BaseColorBuffer, RenderBitmap.Width * RenderBitmap.Height);
+        for y := 0 to RenderBitmap.Height - 1 do
+        begin
+          rowPtr := PBGR(RenderBitmap.ScanLine[y]);
+          Move(rowPtr[0], BaseColorBuffer[y * RenderBitmap.Width],
+            RenderBitmap.Width * SizeOf(TBGR));
+        end;
+        BaseColorsDirty := False;
+
+        // Apply cardioid-filtered DEM filaments on top of the 3x3 SSAA image
+        if DEMCheckBox.Checked then
+          ApplyDEMOverlayToBitmap(RenderBitmap);
+      end
+      else if DEMCheckBox.Checked then
+      begin
+        // High-res export: populate IterBuffer/DEMFactorBuffer or apply DEM directly
+        ApplyDEMOverlayToBitmap(RenderBitmap);
+      end;
+
       case TimerSet of
         tsMandelbrot:
         begin
@@ -2791,7 +2794,92 @@ begin
     Form1.StopTime := now;
     EnableAllControls;
     ThreadsDone := True;
+  end;
+end;
 
+procedure TForm1.ApplyDEMOverlayToBitmap(Bmp: TBitmap);
+var
+  x, y, idx: integer;
+  rowPtr: PBGR;
+  col: TBGR;
+  shade, glow: single;
+begin
+  if (not DEMCheckBox.Checked) or (not DEMHasValidData) then Exit;
+  if Length(DEMFactorBuffer) <> Bmp.Width * Bmp.Height then Exit;
+
+  idx := 0;
+  for y := 0 to Bmp.Height - 1 do
+  begin
+    rowPtr := PBGR(Bmp.ScanLine[y]);
+    for x := 0 to Bmp.Width - 1 do
+    begin
+      shade := DEMFactorBuffer[idx];
+      if (shade < 1.0) and ShouldHighlightFilament(x, y) then
+      begin
+        col := rowPtr[x];
+        glow := (1.0 - shade) * FilamentGlow;
+        col.R := byte(Round(col.R + (FilamentColor.R - col.R) * glow));
+        col.G := byte(Round(col.G + (FilamentColor.G - col.G) * glow));
+        col.B := byte(Round(col.B + (FilamentColor.B - col.B) * glow));
+        rowPtr[x] := col;
+      end;
+      Inc(idx);
+    end;
+  end;
+end;
+
+procedure TForm1.UpdateFilamentColorSwatch;
+begin
+  FilamentColorBtn.ParentBackground := False;
+  FilamentColorBtn.ParentColor := False;
+  FilamentColorBtn.Caption := '';
+  FilamentColorBtn.Color := RGBToColor(FilamentColor.R, FilamentColor.G,
+    FilamentColor.B);
+  FilamentColorBtn.Hint := Format(
+    'Filament Color: RGB(%d, %d, %d) / #%2.2x%2.2x%2.2x' + LineEnding +
+    'Left-click: pick new color | Right-click: reset to ruby red',
+    [FilamentColor.R, FilamentColor.G, FilamentColor.B, FilamentColor.R,
+    FilamentColor.G, FilamentColor.B]);
+  FilamentColorBtn.Invalidate;
+end;
+
+
+procedure TForm1.FilamentColorBtnClick(Sender: TObject);
+var
+  rgbVal: longint;
+begin
+  if not ThreadsDone then Exit;
+
+  ColorDialog1.Color := RGBToColor(FilamentColor.R, FilamentColor.G, FilamentColor.B);
+
+  if ColorDialog1.Execute then
+  begin
+    rgbVal := ColorToRGB(ColorDialog1.Color);
+    FilamentColor.R := Red(rgbVal);
+    FilamentColor.G := Green(rgbVal);
+    FilamentColor.B := Blue(rgbVal);
+    UpdateFilamentColorSwatch;
+
+    if not DEMCheckBox.Checked then
+      DEMCheckBox.Checked := True
+    else
+      RecolorActiveFractal;
+  end;
+end;
+
+procedure TForm1.FilamentColorBtnMouseUp(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: integer);
+begin
+  if not ThreadsDone then Exit;
+
+  if Button = mbRight then
+  begin
+    FilamentColor.R := 255;
+    FilamentColor.G := 20;
+    FilamentColor.B := 30;
+    UpdateFilamentColorSwatch;
+    if DEMCheckBox.Checked then
+      RecolorActiveFractal;
   end;
 end;
 
@@ -2812,12 +2900,15 @@ begin
   UpDown1.Enabled := True;
   BitBtn2.Enabled := True;
   BitBtn3.Enabled := True;
+  FilamentColorBtn.Enabled := True;
   Timer1.Enabled := False;
   Timer1Timer(nil);
+  Screen.Cursor := crDefault;
 end;
 
 procedure TForm1.DisableAllControls;
 begin
+  Screen.Cursor := crHourGlass;
   Form1.BorderIcons := [biSystemMenu];
   RadioGroup1.Enabled := False;
   RadioGroup2.Enabled := False;
@@ -2833,6 +2924,7 @@ begin
   UpDown1.Enabled := False;
   BitBtn2.Enabled := False;
   BitBtn3.Enabled := False;
+  FilamentColorBtn.Enabled := False;
   Timer1.Enabled := True;
 end;
 
@@ -2842,16 +2934,16 @@ function sysconf(i: cint): clong; cdecl; external name 'sysconf';
 
 procedure TForm1.DetectSystemCapabilities;
 var
-  baseW, baseH, basePixels, maxBmpPixels: Int64;
-{$IFDEF WINDOWS}
+  baseW, baseH, basePixels, maxBmpPixels: int64;
+  {$IFDEF WINDOWS}
   memStat: TMemoryStatusEx;
-{$ENDIF}
-{$IFDEF UNIX}
+  {$ENDIF}
+  {$IFDEF UNIX}
   F: TextFile;
   line: string;
   parts: TStringArray;
   kbVal: UInt64;
-{$ENDIF}
+  {$ENDIF}
 begin
   SysIs64Bit := (SizeOf(Pointer) = 8);
   SysTotalRAMBytes := 8589934592; // 8 GB fallback
@@ -2913,9 +3005,9 @@ begin
 end;
 
 
-function TForm1.GetMaxSafePixels(IsPNG: Boolean): Int64;
+function TForm1.GetMaxSafePixels(IsPNG: boolean): int64;
 var
-  bytesPerPixel, usableRAM: UInt64;
+  bytesPerPixel, usableRAM: uint64;
   {$IFDEF WINDOWS}
   memStat: TMemoryStatusEx;
   {$ENDIF}
@@ -2963,12 +3055,14 @@ begin
   if SysIs64Bit then
     usableRAM := (SysAvailRAMBytes * 75) div 100 // Use up to 75% of free RAM on 64-bit
   else
-    usableRAM := Min(UInt64(1073741824), SysAvailRAMBytes div 2); // Cap at 1 GB on 32-bit
+    usableRAM := Min(uint64(1073741824), SysAvailRAMBytes div 2);
+  // Cap at 1 GB on 32-bit
 
-  Result := Int64(usableRAM div bytesPerPixel);
+  Result := int64(usableRAM div bytesPerPixel);
   if Result < 16000000 then
     Result := 16000000;
 end;
+
 procedure TForm1.FadeTimerTimer(Sender: TObject);
 begin
   if not FadingOut then
@@ -3023,7 +3117,7 @@ begin
   end;
   DetectSystemCapabilities;
   Caption := Format('Fractals on %d threads | %d-bit | %.1f GB RAM (Max Save Zoom: x%d)',
-  [CPU, SizeOf(Pointer) * 8, SysTotalRAMBytes / 1073741824.0, SysMaxSaveZoom]);
+    [CPU, SizeOf(Pointer) * 8, SysTotalRAMBytes / 1073741824.0, SysMaxSaveZoom]);
 
   VisibleControlPanel := True;
   Timer1.Interval := 50;
@@ -3045,7 +3139,7 @@ begin
   ProgressBar2.Max := CPU;
   SetLength(JuliaProgress, CPU);
   ProgressBar1.Max := CPU;
-
+  FilamentColorBtn.OnClick := @FilamentColorBtnClick;
   for i := 0 to CPU - 1 do
   begin
     MandelProgress[i] := TProgressBar.Create(Self);
@@ -3106,7 +3200,7 @@ begin
   iymax := MandelbrotImage.Height;
   MandelbrotImage.Picture.Bitmap.SetSize(ixmax, iymax);
   BitBtn2Click(BitBtn2);
-    // Start completely transparent and fade in smoothly
+  // Start completely transparent and fade in smoothly
   AlphaBlend := True;
   AlphaBlendValue := 0;
   FadingOut := False;
@@ -3116,6 +3210,7 @@ begin
   FadeTimer.Interval := 60; // ~60 FPS smooth fade (~250 ms total duration)
   FadeTimer.OnTimer := @FadeTimerTimer;
   FadeTimer.Enabled := True;
+  UpdateFilamentColorSwatch;
 
 end;
 
@@ -3337,46 +3432,54 @@ begin
   // Only adjust trackbars when rendering is finished and no Ctrl/Alt modifier is held
   if (not ThreadsDone) or (ssCtrl in Shift) or (ssAlt in Shift) then Exit;
 
-  if ssShift in Shift then step := 1 else step := 4;
+  if ssShift in Shift then step := 1
+  else
+    step := 4;
 
   case Key of
     // Left / Right arrows: cycle PaletteTrackBar (wraps seamlessly 0..255)
     VK_LEFT:
+    begin
+      if PaletteTrackBar.Enabled then
       begin
-        if PaletteTrackBar.Enabled then
-        begin
-          PaletteTrackBar.Position := (PaletteTrackBar.Position - step + 256) mod 256;
-          Key := 0;
-        end;
+        PaletteTrackBar.Position := (PaletteTrackBar.Position - step + 256) mod 256;
+        Key := 0;
       end;
+    end;
     VK_RIGHT:
+    begin
+      if PaletteTrackBar.Enabled then
       begin
-        if PaletteTrackBar.Enabled then
-        begin
-          PaletteTrackBar.Position := (PaletteTrackBar.Position + step) mod 256;
-          Key := 0;
-        end;
+        PaletteTrackBar.Position := (PaletteTrackBar.Position + step) mod 256;
+        Key := 0;
       end;
+    end;
 
     // Up / Down arrows: adjust inverted vertical DensityTrackBar (Up = higher density)
     VK_UP:
+    begin
+      if DensityTrackBar.Enabled then
       begin
-        if DensityTrackBar.Enabled then
-        begin
-          if ssShift in Shift then step := 1 else step := 2;
-          DensityTrackBar.Position := Max(DensityTrackBar.Min, DensityTrackBar.Position - step);
-          Key := 0;
-        end;
+        if ssShift in Shift then step := 1
+        else
+          step := 2;
+        DensityTrackBar.Position :=
+          Max(DensityTrackBar.Min, DensityTrackBar.Position - step);
+        Key := 0;
       end;
+    end;
     VK_DOWN:
+    begin
+      if DensityTrackBar.Enabled then
       begin
-        if DensityTrackBar.Enabled then
-        begin
-          if ssShift in Shift then step := 1 else step := 2;
-          DensityTrackBar.Position := Min(DensityTrackBar.Max, DensityTrackBar.Position + step);
-          Key := 0;
-        end;
+        if ssShift in Shift then step := 1
+        else
+          step := 2;
+        DensityTrackBar.Position :=
+          Min(DensityTrackBar.Max, DensityTrackBar.Position + step);
+        Key := 0;
       end;
+    end;
   end;
 end;
 
@@ -3384,7 +3487,7 @@ end;
 procedure TForm1.MandelbrotImageMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: integer);
 begin
-  if saving then exit;
+  if saving or (not ThreadsDone) then exit;
   case Button of
     mbleft:
     begin
@@ -3442,7 +3545,7 @@ var
   iterCount, maxIter: integer;
   curCx, curCy: TQDouble;
 begin
-  if saving then exit;
+  if saving or (not ThreadsDone) then exit;
   if (QDToDouble(QDSub(cxmaxabs, cxminabs)) = 0.0) or
     (QDToDouble(QDSub(cymaxabs, cyminabs)) = 0.0) then
     exit;
@@ -3501,7 +3604,7 @@ procedure TForm1.MandelbrotImageMouseUp(Sender: TObject; Button: TMouseButton;
 var
   tmp: TQDouble;
 begin
-  if saving then exit;
+  if saving or (not ThreadsDone) then exit;
   if (Button = mbLeft) and (Shift = [ssShift]) then
   begin
     Shape1.Hide;
@@ -3550,7 +3653,7 @@ end;
 procedure TForm1.JuliaImageMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: integer);
 begin
-  if saving then exit;
+  if saving or (not ThreadsDone) then exit;
   case Button of
     mbleft:
     begin
@@ -3578,7 +3681,7 @@ var
   stepXQD, stepYQD: TQDouble;
   zoomVal: double;
 begin
-  if saving then exit;
+  if saving or (not ThreadsDone) then exit;
   jx2 := X;
   jy2 := Y;
   if (jx2 > ixmax) then jx2 := ixmax;
@@ -3622,7 +3725,7 @@ var
   scaleX, scaleY, zoomFactor: double;
   stepXQD, stepYQD: TQDouble;
 begin
-  if saving then exit;
+  if saving or (not ThreadsDone) then exit;
   case Button of
     mbleft:
     begin
@@ -3725,6 +3828,7 @@ end;
 
 procedure TForm1.SmoothColorCheckBoxChange(Sender: TObject);
 begin
+  BaseColorsDirty := True;
   RecolorActiveFractal;
 end;
 
@@ -3854,9 +3958,10 @@ begin
     Label35.Font.Color := clRed;
   end;
 end;
-function TForm1.ShouldHighlightFilament(x, y: Integer): Boolean;
+
+function TForm1.ShouldHighlightFilament(x, y: integer): boolean;
 var
-  w, h, maxIt, idx, iL, iR, iU, iD, grad: Integer;
+  w, h, maxIt, idx, iL, iR, iU, iD, grad: integer;
 begin
   w := IterBufWidth;
   h := IterBufHeight;
@@ -3872,8 +3977,8 @@ begin
 
   // 1. Exclude pixels touching the main cardioid or any interior bulb
   if (iL >= maxIt) or (iR >= maxIt) or (iU >= maxIt) or (iD >= maxIt) or
-     (IterBuffer[idx - w - 1] >= maxIt) or (IterBuffer[idx - w + 1] >= maxIt) or
-     (IterBuffer[idx + w - 1] >= maxIt) or (IterBuffer[idx + w + 1] >= maxIt) then
+    (IterBuffer[idx - w - 1] >= maxIt) or (IterBuffer[idx - w + 1] >= maxIt) or
+    (IterBuffer[idx + w - 1] >= maxIt) or (IterBuffer[idx + w + 1] >= maxIt) then
     Exit(False);
 
   // 2. Exclude dense, chaotic boundary agglomeration where iterations jump wildly
@@ -3890,9 +3995,7 @@ var
   Bmp: TBitmap;
   x, y, idx: integer;
   rowPtr: PBGR;
-  col: TBGR;
-  shade, glow: single;
-  hasDEM, useSmooth: boolean;
+  useSmooth: boolean;
 begin
   if RadioGroup2.ItemIndex >= 0 then
     Form1.Pallette := RadioGroup2.ItemIndex + 1;
@@ -3908,45 +4011,46 @@ begin
     Exit;
   end;
 
-  LUT := BuildPaletteLUT(IterBufMaxIter, Form1.Pallette,
-    PaletteTrackBar.Position,
-    (DensityTrackBar.Max + DensityTrackBar.Min - DensityTrackBar.Position) / 10.0);
-  hasDEM := DEMCheckBox.Checked and DEMHasValidData and
-    (Length(DEMFactorBuffer) = Length(IterBuffer));
-  useSmooth := SmoothColorCheckBox.Checked and
-    (Length(SmoothIterBuffer) = Length(IterBuffer));
-
   Bmp := TBitmap.Create;
   try
     Bmp.SetSize(IterBufWidth, IterBufHeight);
     Bmp.PixelFormat := pf24bit; // MUST be set AFTER SetSize in Lazarus LCL!
 
-    idx := 0;
-    for y := 0 to IterBufHeight - 1 do
+    if (not BaseColorsDirty) and (Length(BaseColorBuffer) = IterBufWidth *
+      IterBufHeight) then
     begin
-      rowPtr := PBGR(Bmp.ScanLine[y]);
-      for x := 0 to IterBufWidth - 1 do
+      // Preserve 3x3 SSAA base pixels when only DEM or FilamentColor changed
+      for y := 0 to IterBufHeight - 1 do
       begin
-        if useSmooth then
-          col := LookupSmoothLUT(LUT, SmoothIterBuffer[idx], IterBufMaxIter)
-        else
-          col := LookupSmoothLUT(LUT, IterBuffer[idx], IterBufMaxIter);
+        rowPtr := PBGR(Bmp.ScanLine[y]);
+        Move(BaseColorBuffer[y * IterBufWidth], rowPtr[0], IterBufWidth * SizeOf(TBGR));
+      end;
+    end
+    else
+    begin
+      // Rebuild from cached 1x smooth/stepped iteration buffers when palette/density/smoothing changed
+      LUT := BuildPaletteLUT(IterBufMaxIter, Form1.Pallette,
+        PaletteTrackBar.Position, (DensityTrackBar.Max +
+        DensityTrackBar.Min - DensityTrackBar.Position) / 10.0);
+      useSmooth := SmoothColorCheckBox.Checked and
+        (Length(SmoothIterBuffer) = Length(IterBuffer));
 
-        if hasDEM then
+      idx := 0;
+      for y := 0 to IterBufHeight - 1 do
+      begin
+        rowPtr := PBGR(Bmp.ScanLine[y]);
+        for x := 0 to IterBufWidth - 1 do
         begin
-          shade := DEMFactorBuffer[idx];
-          if (shade < 1.0) and ShouldHighlightFilament(x, y) then
-          begin
-            glow := (1.0 - shade) * FilamentGlow;
-            col.R := byte(Round(col.R + (FilamentColor.R - col.R) * glow));
-            col.G := byte(Round(col.G + (FilamentColor.G - col.G) * glow));
-            col.B := byte(Round(col.B + (FilamentColor.B - col.B) * glow));
-          end;
+          if useSmooth then
+            rowPtr[x] := LookupSmoothLUT(LUT, SmoothIterBuffer[idx], IterBufMaxIter)
+          else
+            rowPtr[x] := LookupSmoothLUT(LUT, IterBuffer[idx], IterBufMaxIter);
+          Inc(idx);
         end;
-        rowPtr[x] := col;
-        Inc(idx);
       end;
     end;
+
+    ApplyDEMOverlayToBitmap(Bmp);
 
     if IterBufIsMandelbrot then
     begin
@@ -3964,10 +4068,12 @@ begin
 end;
 
 
+
 procedure TForm1.RadioGroup2SelectionChanged(Sender: TObject);
 begin
   if RadioGroup2.ItemIndex >= 0 then
     Form1.Pallette := RadioGroup2.ItemIndex + 1;
+  BaseColorsDirty := True;
   RecolorActiveFractal;
 end;
 
@@ -3978,6 +4084,7 @@ end;
 
 procedure TForm1.PaletteTrackBarChange(Sender: TObject);
 begin
+  BaseColorsDirty := True;
   RecolorActiveFractal;
 end;
 
@@ -4068,11 +4175,12 @@ begin
       JP.SSAA := Form1.JSSAACheckBox1.Checked;
       JP.DEM := Form1.DEMCheckBox.Checked;
       JP.SmoothColor := Form1.SmoothColorCheckBox.Checked;
-      JP.ColorDensity := (Form1.DensityTrackBar.Max + Form1.DensityTrackBar.Min - Form1.DensityTrackBar.Position) / 10.0;
+      JP.ColorDensity := (Form1.DensityTrackBar.Max + Form1.DensityTrackBar.Min -
+        Form1.DensityTrackBar.Position) / 10.0;
       JP.Fixmax := targetW;
       JP.Fiymax := targetH;
 
-      if (targetW > 0) and (Abs(4.0 / (QDToDouble(Form1.zoom) * targetW)) < 1e-13) then
+      if (targetW > 0) and (Abs(4.0 / (QDToDouble(Form1.zoom) * targetW)) < 1e-9) then
         BuildJuliaPerturbationData(Form1.moveX, Form1.moveY, Form1.jcx,
           Form1.jcy, QDToDouble(Form1.zoom), JP.jmaxiterations, PerturbData)
       else
@@ -4103,7 +4211,8 @@ begin
       MP.SSAA := Form1.MSSAACheckBox.Checked;
       MP.DEM := Form1.DEMCheckBox.Checked;
       MP.SmoothColor := Form1.SmoothColorCheckBox.Checked;
-      MP.ColorDensity := (Form1.DensityTrackBar.Max + Form1.DensityTrackBar.Min - Form1.DensityTrackBar.Position) / 10.0;
+      MP.ColorDensity := (Form1.DensityTrackBar.Max + Form1.DensityTrackBar.Min -
+        Form1.DensityTrackBar.Position) / 10.0;
       MP.Fixmax := targetW;
       MP.Fiymax := targetH;
 
@@ -4112,7 +4221,7 @@ begin
       else
         pixelW := 1.0;
 
-      if pixelW < 1e-12 then
+      if pixelW < 1e-09 then
         BuildMandelbrotPerturbationData(Form1.cxmin, Form1.cxmax,
           Form1.cymin, Form1.cymax, MP.MaxIterations, PerturbData)
       else
@@ -4192,9 +4301,10 @@ begin
       if (targetWidth * targetHeight) > maxSafePixels then
       begin
         MessageBox(0,
-          PChar(Format('Requested resolution (%d x %d = %.1f MP) exceeds the safe memory limit for your system''s available RAM (%.1f GB free -> %.1f MP max).',
-            [targetWidth, targetHeight, (targetWidth * targetHeight) / 1e6,
-             SysAvailRAMBytes / 1073741824.0, maxSafePixels / 1e6])),
+          PChar(Format(
+          'Requested resolution (%d x %d = %.1f MP) exceeds the safe memory limit for your system''s available RAM (%.1f GB free -> %.1f MP max).',
+          [targetWidth, targetHeight, (targetWidth * targetHeight) /
+          1e6, SysAvailRAMBytes / 1073741824.0, maxSafePixels / 1e6])),
           PChar('Not Enough Free Memory'), MB_ICONWARNING);
         Exit;
       end;
@@ -4233,7 +4343,8 @@ begin
         else
           srcBitmap := JuliaImage.Picture.Bitmap;
       end;
-
+      Screen.Cursor := crHourGlass;
+      Application.ProcessMessages;
       if (SaveDialog1.FilterIndex = 3) or (ext = '.png') then
       begin
         Label31.Caption := 'Encoding lossless PNG file...';
@@ -4288,10 +4399,10 @@ begin
   if DEMCheckBox.Checked then
   begin
     if DEMHasValidData and (Length(DEMFactorBuffer) = IterBufWidth * IterBufHeight) and
-       (IterBufIsMandelbrot = (RadioGroup1.ItemIndex = 0)) then
+      (IterBufIsMandelbrot = (RadioGroup1.ItemIndex = 0)) then
       RecolorActiveFractal
     else if MandelbrotDrawed or (RadioGroup1.ItemIndex = 1) then
-      BitBtn2Click(Nil); // Automatically computes DEM derivatives for the current view!
+      BitBtn2Click(nil); // Automatically computes DEM derivatives for the current view!
   end
   else
     RecolorActiveFractal; // Instantly hides filaments without recomputing
@@ -4299,6 +4410,7 @@ end;
 
 procedure TForm1.DensityTrackBarChange(Sender: TObject);
 begin
+  BaseColorsDirty := True;
   RecolorActiveFractal;
 end;
 
@@ -4335,6 +4447,7 @@ begin
     20001..100000000: Edit1.Font.Color := clRed;
   end;
 end;
+
 
 procedure TForm1.FormCloseQuery(Sender: TObject; var CanClose: boolean);
 begin
