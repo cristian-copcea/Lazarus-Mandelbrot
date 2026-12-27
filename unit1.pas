@@ -3109,20 +3109,70 @@ begin
 end;
 
 procedure TForm1.FormKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
+var
+  step: integer;
 begin
-  // Do not hijack Backspace / Ctrl+Z while the user is typing in Edit1
+  // Do not hijack keys while the user is typing in Edit1
   if ActiveControl = Edit1 then Exit;
 
+  // Undo / Redo Zoom shortcuts
   if (Key = VK_BACK) or ((Key = Ord('Z')) and (Shift = [ssCtrl])) then
   begin
     UndoZoom;
     Key := 0;
+    Exit;
   end
   else if ((Key = Ord('Y')) and (Shift = [ssCtrl])) or
     ((Key = Ord('Z')) and (Shift = [ssCtrl, ssShift])) then
   begin
     RedoZoom;
     Key := 0;
+    Exit;
+  end;
+
+  // Only adjust trackbars when rendering is finished and no Ctrl/Alt modifier is held
+  if (not ThreadsDone) or (ssCtrl in Shift) or (ssAlt in Shift) then Exit;
+
+  if ssShift in Shift then step := 1 else step := 4;
+
+  case Key of
+    // Left / Right arrows: cycle PaletteTrackBar (wraps seamlessly 0..255)
+    VK_LEFT:
+      begin
+        if PaletteTrackBar.Enabled then
+        begin
+          PaletteTrackBar.Position := (PaletteTrackBar.Position - step + 256) mod 256;
+          Key := 0;
+        end;
+      end;
+    VK_RIGHT:
+      begin
+        if PaletteTrackBar.Enabled then
+        begin
+          PaletteTrackBar.Position := (PaletteTrackBar.Position + step) mod 256;
+          Key := 0;
+        end;
+      end;
+
+    // Up / Down arrows: adjust inverted vertical DensityTrackBar (Up = higher density)
+    VK_UP:
+      begin
+        if DensityTrackBar.Enabled then
+        begin
+          if ssShift in Shift then step := 1 else step := 2;
+          DensityTrackBar.Position := Max(DensityTrackBar.Min, DensityTrackBar.Position - step);
+          Key := 0;
+        end;
+      end;
+    VK_DOWN:
+      begin
+        if DensityTrackBar.Enabled then
+        begin
+          if ssShift in Shift then step := 1 else step := 2;
+          DensityTrackBar.Position := Min(DensityTrackBar.Max, DensityTrackBar.Position + step);
+          Key := 0;
+        end;
+      end;
   end;
 end;
 
