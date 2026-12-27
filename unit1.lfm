@@ -1,7 +1,7 @@
 object Form1: TForm1
-  Left = 383
+  Left = -352
   Height = 809
-  Top = -1688
+  Top = -1657
   Width = 1261
   Caption = 'Fractals'
   ClientHeight = 809
@@ -1998,7 +1998,7 @@ object Form1: TForm1
           Left = 10
           Height = 64
           Top = 101
-          Width = 206
+          Width = 185
           AutoFill = True
           Caption = 'Color Pallette'
           ChildSizing.LeftRightSpacing = 6
@@ -2009,7 +2009,7 @@ object Form1: TForm1
           ChildSizing.Layout = cclTopToBottomThenLeftToRight
           ChildSizing.ControlsPerLine = 1
           ClientHeight = 39
-          ClientWidth = 202
+          ClientWidth = 181
           ColumnLayout = clVerticalThenHorizontal
           Columns = 4
           ItemIndex = 0
@@ -2136,10 +2136,10 @@ object Form1: TForm1
         end
         object PaletteTrackBar: TTrackBar
           Left = 13
-          Height = 17
+          Height = 20
           Hint = 'Shift palette color phase in real time'
           Top = 157
-          Width = 225
+          Width = 184
           Frequency = 16
           Max = 255
           Position = 0
@@ -2192,6 +2192,23 @@ object Form1: TForm1
           State = cbChecked
           TabOrder = 8
           OnChange = SmoothColorCheckBoxChange
+        end
+        object DensityTrackBar: TTrackBar
+          Left = 197
+          Height = 67
+          Hint = 'Adjust palette color frequency / density (0.1x to 5.0x)'
+          Top = 103
+          Width = 19
+          Frequency = 5
+          Max = 50
+          Min = 1
+          Orientation = trVertical
+          Position = 41
+          ShowSelRange = False
+          OnChange = DensityTrackBarChange
+          ParentShowHint = False
+          ShowHint = True
+          TabOrder = 9
         end
       end
       object Panel7: TPanel

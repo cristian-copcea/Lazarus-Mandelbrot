@@ -59,6 +59,7 @@ type
     SSAA: boolean;
     DEM: boolean;
     SmoothColor: boolean;
+    ColorDensity: double;
   end;
 
   TJInitParam = record
@@ -77,6 +78,7 @@ type
     SSAA: boolean;
     DEM: boolean;
     SmoothColor: boolean;
+    ColorDensity: double;
   end;
 
   { TMyMandelbrotThread }
@@ -129,6 +131,8 @@ type
       write fMInitParam.PhaseOffset;
     property SmoothColor: boolean read fMInitParam.SmoothColor
       write fMInitParam.SmoothColor;
+    property ColorDensity: double read fMInitParam.ColorDensity
+      write fMInitParam.ColorDensity;
   end;
 
   { TMyJuliaThread }
@@ -183,6 +187,8 @@ type
       write fJInitParam.PhaseOffset;
     property SmoothColor: boolean read fJInitParam.SmoothColor
       write fJInitParam.SmoothColor;
+    property ColorDensity: double read fJInitParam.ColorDensity
+      write fJInitParam.ColorDensity;
   end;
   { TForm1 }
 
@@ -257,10 +263,12 @@ type
     SpeedButton4: TSpeedButton;
     Timer1: TTimer;
     PaletteTrackBar: TTrackBar;
+    DensityTrackBar: TTrackBar;
     UpDown1: TUpDown;
     procedure BitBtn2Click(Sender: TObject);
     procedure BitBtn3Click(Sender: TObject);
     procedure DEMCheckBoxChange(Sender: TObject);
+    procedure DensityTrackBarChange(Sender: TObject);
     procedure Edit1Change(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: boolean);
     procedure FormCreate(Sender: TObject);
@@ -716,19 +724,21 @@ end;
 
 
 function BuildPaletteLUT(MaxIter, PaletteIndex: integer;
-  PhaseOffset: integer = 0): TBGRPalette;
+  PhaseOffset: integer = 0; ColorDensity: double = 1.0): TBGRPalette;
 var
   k, totalEntries: integer;
   shiftedPos, t, angle, interiorAngle: double;
   r, g, b: byte;
 begin
   if MaxIter < 1 then MaxIter := 1;
+  if ColorDensity <= 0.01 then ColorDensity := 1.0;
+
   totalEntries := MaxIter * LUT_SUBSTEPS;
   SetLength(Result, totalEntries + 1);
 
   for k := 0 to totalEntries - 1 do
   begin
-    shiftedPos := (k / LUT_SUBSTEPS) + PhaseOffset;
+    shiftedPos := ((k / LUT_SUBSTEPS) * ColorDensity) + PhaseOffset;
     t := Frac(shiftedPos / 256.0);
     if t < 0.0 then t := t + 1.0;
     angle := 2.0 * Pi * (shiftedPos / 64.0);
@@ -1696,6 +1706,7 @@ begin
   Self.PhaseOffset := MInitRecord.PhaseOffset;
   Self.DEM := MInitRecord.DEM;
   Self.SmoothColor := MInitRecord.SmoothColor;
+  Self.ColorDensity := MInitRecord.ColorDensity;
   Self.ThreadNumber := ParamThreadNumber;
   Self.fForceTerminate := False;
   Self.fProgressPercent := 0;
@@ -1853,7 +1864,7 @@ begin
   end;
 
   maxiteration := Self.MaxIterations;
-  LUT := BuildPaletteLUT(maxiteration, Self.Pallette, Self.PhaseOffset);
+  LUT := BuildPaletteLUT(maxiteration, Self.Pallette, Self.PhaseOffset, Self.ColorDensity);
   saveIter := (not Form1.Saving) and (Length(Form1.IterBuffer) =
     Self.Fixmax * Self.Fiymax);
 
@@ -2233,6 +2244,7 @@ begin
   Self.SSAA := JInitRecord.SSAA;
   Self.DEM := JInitRecord.DEM;
   Self.SmoothColor := JInitRecord.SmoothColor;
+  Self.ColorDensity := JInitRecord.ColorDensity;
   Self.ThreadNumber := ParamThreadNumber;
   Self.fForceTerminate := False;
   Self.fProgressPercent := 0;
@@ -2400,9 +2412,10 @@ begin
 
   useHighPrec := (Abs(invHalfZoomX) < 1e-13) or (Abs(invHalfZoomY) < 1e-13);
 
-  LUT := BuildPaletteLUT(Self.jmaxiterations, Self.Pallette, Self.PhaseOffset);
-  saveIter := (not Form1.Saving) and (Length(Form1.IterBuffer) =
-    Self.Fixmax * Self.Fiymax);
+  LUT := BuildPaletteLUT(Self.jmaxiterations, Self.Pallette, Self.PhaseOffset, Self.ColorDensity);
+  saveIter := (not Form1.Saving) and (Length(Form1.IterBuffer) = Self.Fixmax * Self.Fiymax);
+
+
 
   if Self.SSAA then
     totalSteps := chunkHeight * 2
@@ -2765,6 +2778,7 @@ begin
   DEMCheckBox.Enabled := True;
   PaletteTrackBar.Enabled := True;
   SmoothColorCheckBox.Enabled := True;
+  DensityTrackBar.Enabled := True;
   SpeedButton3.Enabled := True;
   SpeedButton4.Enabled := True;
   Edit1.Enabled := True;
@@ -2785,6 +2799,7 @@ begin
   DEMCheckBox.Enabled := False;
   PaletteTrackBar.Enabled := False;
   SmoothColorCheckBox.Enabled := False;
+  DensityTrackBar.Enabled := False;
   SpeedButton3.Enabled := False;
   SpeedButton4.Enabled := False;
   Edit1.Enabled := False;
@@ -3640,7 +3655,9 @@ begin
     Exit;
   end;
 
-  LUT := BuildPaletteLUT(IterBufMaxIter, Form1.Pallette, PaletteTrackBar.Position);
+  LUT := BuildPaletteLUT(IterBufMaxIter, Form1.Pallette,
+    PaletteTrackBar.Position,
+    (DensityTrackBar.Max + DensityTrackBar.Min - DensityTrackBar.Position) / 10.0);
   hasDEM := DEMCheckBox.Checked and DEMHasValidData and
     (Length(DEMFactorBuffer) = Length(IterBuffer));
   useSmooth := SmoothColorCheckBox.Checked and
@@ -3798,6 +3815,7 @@ begin
       JP.SSAA := Form1.JSSAACheckBox1.Checked;
       JP.DEM := Form1.DEMCheckBox.Checked;
       JP.SmoothColor := Form1.SmoothColorCheckBox.Checked;
+      JP.ColorDensity := (Form1.DensityTrackBar.Max + Form1.DensityTrackBar.Min - Form1.DensityTrackBar.Position) / 10.0;
       JP.Fixmax := targetW;
       JP.Fiymax := targetH;
 
@@ -3832,6 +3850,7 @@ begin
       MP.SSAA := Form1.MSSAACheckBox.Checked;
       MP.DEM := Form1.DEMCheckBox.Checked;
       MP.SmoothColor := Form1.SmoothColorCheckBox.Checked;
+      MP.ColorDensity := (Form1.DensityTrackBar.Max + Form1.DensityTrackBar.Min - Form1.DensityTrackBar.Position) / 10.0;
       MP.Fixmax := targetW;
       MP.Fiymax := targetH;
 
@@ -4016,6 +4035,11 @@ begin
   end
   else
     RecolorActiveFractal; // Instantly hides filaments without recomputing
+end;
+
+procedure TForm1.DensityTrackBarChange(Sender: TObject);
+begin
+  RecolorActiveFractal;
 end;
 
 
