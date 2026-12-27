@@ -35,16 +35,15 @@ implementation
 procedure TForm2.FormCreate(Sender: TObject);
 begin
   try
-  if Paramcount=2 then
-  begin
-    if ParamStr(2)<>'0' then Form2.Visible:=true;
-  end
+    if Paramcount = 2 then
+    begin
+      if ParamStr(2) <> '0' then Form2.Visible := True;
+    end
   except
-    Form2.Visible:=false;
+    Form2.Visible := False;
   end;
 end;
 
 
 
 end.
-

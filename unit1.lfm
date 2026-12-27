@@ -1,11 +1,11 @@
 object Form1: TForm1
-  Left = 620
+  Left = 383
   Height = 809
   Top = -1688
-  Width = 1024
+  Width = 1261
   Caption = 'Fractals'
   ClientHeight = 809
-  ClientWidth = 1024
+  ClientWidth = 1261
   DefaultMonitor = dmMainForm
   DesignTimePPI = 120
   Icon.Data = {
@@ -1622,26 +1622,26 @@ object Form1: TForm1
     Left = 0
     Height = 809
     Top = 0
-    Width = 546
+    Width = 783
     Align = alClient
     AutoSize = True
     BevelInner = bvLowered
     BorderStyle = bsSingle
     ClientHeight = 805
-    ClientWidth = 542
+    ClientWidth = 779
     TabOrder = 0
     object ScrollBox1: TScrollBox
       Left = 2
       Height = 801
       Top = 2
-      Width = 538
+      Width = 775
       HorzScrollBar.Increment = 23
       HorzScrollBar.Page = 520
       VertScrollBar.Increment = 22
       VertScrollBar.Page = 363
       Align = alClient
       ClientHeight = 797
-      ClientWidth = 534
+      ClientWidth = 771
       TabOrder = 0
       object MandelbrotImage: TImage
         Left = 0
@@ -1672,13 +1672,14 @@ object Form1: TForm1
         OnResize = JuliaImageResize
       end
       object Shape1: TShape
-        Left = 108
+        Left = 198
         Height = 160
         Top = 340
         Width = 188
         Anchors = []
         Brush.Color = clNone
         Brush.Style = bsPattern
+        Enabled = False
         Pen.Color = clYellow
         Pen.Mode = pmXor
         Pen.Style = psDot
@@ -1696,7 +1697,7 @@ object Form1: TForm1
     end
   end
   object Panel3: TPanel
-    Left = 546
+    Left = 783
     Height = 809
     Top = 0
     Width = 478
@@ -2132,7 +2133,6 @@ object Form1: TForm1
           ParentFont = False
           ParentShowHint = False
           ShowHint = True
-          OnClick = Label32Click
         end
         object PaletteTrackBar: TTrackBar
           Left = 13
@@ -2156,6 +2156,7 @@ object Form1: TForm1
           Width = 177
           Caption = 'Highlight thin filaments'
           TabOrder = 7
+          OnChange = DEMCheckBoxChange
         end
         object SpeedButton3: TSpeedButton
           Left = 191
