@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, Buttons,
-  StdCtrls, ComCtrls, LCLIntf, LCLType, ActnList, Menus, Math, Types, unit2
+  StdCtrls, ComCtrls, LCLIntf, LCLType, ActnList, Menus, Math, Types, IniFiles, unit2
   {$IFDEF UNIX}, initc, ctypes {$ENDIF};
 
 type
@@ -168,7 +168,11 @@ type
   TForm1 = class(TForm)
     BitBtn2: TBitBtn;
     BitBtn3: TBitBtn;
+    BookmarkOpenDialog: TOpenDialog;
+    PresetComboBox: TComboBox;
     FilamentColorBtn: TPanel;
+    Label5: TLabel;
+    BookmarkSaveDialog: TSaveDialog;
     SmoothColorCheckBox: TCheckBox;
     DEMCheckBox: TCheckBox;
     MSSAACheckBox: TCheckBox;
@@ -232,9 +236,11 @@ type
     SaveDialog1: TSaveDialog;
     ScrollBox1: TScrollBox;
     Shape1: TShape;
+    LoadBookmarkBtn: TSpeedButton;
     SpeedButton2: TSpeedButton;
     SpeedButton3: TSpeedButton;
     SpeedButton4: TSpeedButton;
+    SaveBookmarkBtn: TSpeedButton;
     Timer1: TTimer;
     PaletteTrackBar: TTrackBar;
     DensityTrackBar: TTrackBar;
@@ -249,6 +255,7 @@ type
     procedure FormCloseQuery(Sender: TObject; var CanClose: boolean);
     procedure FormCreate(Sender: TObject);
     procedure FormKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
+    procedure LoadBookmarkBtnClick(Sender: TObject);
     procedure MandelbrotImageMouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: integer);
     procedure MandelbrotImageMouseMove(Sender: TObject; Shift: TShiftState;
@@ -263,9 +270,11 @@ type
       Shift: TShiftState; X, Y: integer);
     procedure JuliaImageResize(Sender: TObject);
     procedure PaletteTrackBarChange(Sender: TObject);
+    procedure PresetComboBoxChange(Sender: TObject);
     procedure RadioGroup1SelectionChanged(Sender: TObject);
     procedure RadioGroup2SelectionChanged(Sender: TObject);
     procedure RedoZoom(Sender: TObject);
+    procedure SaveBookmarkBtnClick(Sender: TObject);
     procedure SaveDialog1TypeChange(Sender: TObject);
     procedure SmoothColorCheckBoxChange(Sender: TObject);
     procedure SpeedButton2Click(Sender: TObject);
@@ -667,6 +676,36 @@ begin
     Result := QDAdd(minVal, QDDivDouble(QDMulDouble(QDSub(maxVal, minVal), pixel),
       totalPixels));
 end;
+procedure SaveQDToIni(Ini: TIniFile; const Section, KeyPrefix: string; const Val: TQDouble);
+var
+  FS: TFormatSettings;
+begin
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+  Ini.WriteString(Section, KeyPrefix + '_x0', FloatToStrF(Val.x0, ffExponent, 17, 2, FS));
+  Ini.WriteString(Section, KeyPrefix + '_x1', FloatToStrF(Val.x1, ffExponent, 17, 2, FS));
+  Ini.WriteString(Section, KeyPrefix + '_x2', FloatToStrF(Val.x2, ffExponent, 17, 2, FS));
+  Ini.WriteString(Section, KeyPrefix + '_x3', FloatToStrF(Val.x3, ffExponent, 17, 2, FS));
+end;
+
+function LoadQDFromIni(Ini: TIniFile; const Section, KeyPrefix: string; const DefaultVal: TQDouble): TQDouble;
+var
+  FS: TFormatSettings;
+begin
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+  Result.x0 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x0', ''), DefaultVal.x0, FS);
+  Result.x1 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x1', ''), DefaultVal.x1, FS);
+  Result.x2 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x2', ''), DefaultVal.x2, FS);
+  Result.x3 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x3', ''), DefaultVal.x3, FS);
+end;
+
+
+function QDFromHighLow(hi, lo: Double): TQDouble; inline;
+begin
+  Result := QDAdd(QDFromDouble(hi), QDFromDouble(lo));
+end;
+
 { Palette Lookup Table Builder }
 
 const
@@ -1696,6 +1735,289 @@ begin
 
   ax2 := ax1 + Round(signX * absDx);
   ay2 := ay1 + Round(signY * absDy);
+end;
+procedure TForm1.PresetComboBoxChange(Sender: TObject);
+var
+  cxCenter, cyCenter, halfSpan: TQDouble;
+begin
+  if (not ThreadsDone) or (PresetComboBox.ItemIndex <= 0) then Exit;
+
+  case PresetComboBox.ItemIndex of
+    1: // Mandelbrot: Full Overview (1x)
+      begin
+        RadioGroup1.ItemIndex := 0;
+        JuliaSync := False;
+        Edit1.Text := '250';
+        UpdateDefaultParameters();
+      end;
+    2: // Mandelbrot: Seahorse Valley
+      begin
+        RadioGroup1.ItemIndex := 0;
+        JuliaSync := False;
+        Edit1.Text := '1200';
+        cxCenter := QDFromDouble(-0.743643887037151);
+        cyCenter := QDFromDouble(0.131825904205330);
+        halfSpan := QDFromDouble(0.00015);
+        cxminabs := QDSub(cxCenter, halfSpan);
+        cxmaxabs := QDAdd(cxCenter, halfSpan);
+        cyminabs := QDSub(cyCenter, halfSpan);
+        cymaxabs := QDAdd(cyCenter, halfSpan);
+        MZoom := 2.01 / 0.00015;
+      end;
+    3: // Mandelbrot: Elephant Valley
+      begin
+        RadioGroup1.ItemIndex := 0;
+        JuliaSync := False;
+        Edit1.Text := '1500';
+        cxCenter := QDFromDouble(0.281717921930775);
+        cyCenter := QDFromDouble(0.5771052841488505);
+        halfSpan := QDFromDouble(0.00012);
+        cxminabs := QDSub(cxCenter, halfSpan);
+        cxmaxabs := QDAdd(cxCenter, halfSpan);
+        cyminabs := QDSub(cyCenter, halfSpan);
+        cymaxabs := QDAdd(cyCenter, halfSpan);
+        MZoom := 2.01 / 0.00012;
+      end;
+    4: // Mandelbrot: Double Spiral
+      begin
+        RadioGroup1.ItemIndex := 0;
+        JuliaSync := False;
+        Edit1.Text := '2500';
+        cxCenter := QDFromDouble(-0.7436438870371587);
+        cyCenter := QDFromDouble(0.1318259042053119);
+        halfSpan := QDFromDouble(1.5e-8);
+        cxminabs := QDSub(cxCenter, halfSpan);
+        cxmaxabs := QDAdd(cxCenter, halfSpan);
+        cyminabs := QDSub(cyCenter, halfSpan);
+        cymaxabs := QDAdd(cyCenter, halfSpan);
+        MZoom := 2.01 / 1.5e-8;
+      end;
+    5: // Mandelbrot: Scepter Valley (Triple Spiral)
+      begin
+        RadioGroup1.ItemIndex := 0;
+        JuliaSync := False;
+        Edit1.Text := '1500';
+        cxCenter := QDFromDouble(-1.25066);
+        cyCenter := QDFromDouble(0.02012);
+        halfSpan := QDFromDouble(1.5e-6);
+        cxminabs := QDSub(cxCenter, halfSpan);
+        cxmaxabs := QDAdd(cxCenter, halfSpan);
+        cyminabs := QDSub(cyCenter, halfSpan);
+        cymaxabs := QDAdd(cyCenter, halfSpan);
+        MZoom := 2.01 / 1.5e-6;
+      end;
+    6: // Mandelbrot: Antenna Mini-Mandelbrot
+      begin
+        RadioGroup1.ItemIndex := 0;
+        JuliaSync := False;
+        Edit1.Text := '1200';
+        cxCenter := QDFromDouble(-1.768778833);
+        cyCenter := QDFromDouble(0.001738996);
+        halfSpan := QDFromDouble(1.0e-5);
+        cxminabs := QDSub(cxCenter, halfSpan);
+        cxmaxabs := QDAdd(cxCenter, halfSpan);
+        cyminabs := QDSub(cyCenter, halfSpan);
+        cymaxabs := QDAdd(cyCenter, halfSpan);
+        MZoom := 2.01 / 1.0e-5;
+      end;
+    7: // Julia: Dendrite Filaments (try with DEMCheckBox enabled!)
+      begin
+        RadioGroup1.ItemIndex := 1;
+        JuliaSync := False;
+        Edit1.Text := '800';
+        jcx := QDFromDouble(0.0);
+        jcy := QDFromDouble(1.0);
+        zoom := QDFromDouble(1.0);
+        moveX := QDFromDouble(0.0);
+        moveY := QDFromDouble(0.0);
+      end;
+    8: // Julia: Golden Dragon Spiral
+      begin
+        RadioGroup1.ItemIndex := 1;
+        JuliaSync := False;
+        Edit1.Text := '1500';
+        jcx := QDFromDouble(-0.8);
+        jcy := QDFromDouble(0.156);
+        zoom := QDFromDouble(1.8);
+        moveX := QDFromDouble(0.0);
+        moveY := QDFromDouble(0.0);
+      end;
+    9: // Julia: Douady's Rabbit
+      begin
+        RadioGroup1.ItemIndex := 1;
+        JuliaSync := False;
+        Edit1.Text := '800';
+        jcx := QDFromDouble(-0.1225611669);
+        jcy := QDFromDouble(0.7448617666);
+        zoom := QDFromDouble(1.0);
+        moveX := QDFromDouble(0.0);
+        moveY := QDFromDouble(0.0);
+      end;
+    10: // Julia: Siegel Disk Spiral
+      begin
+        RadioGroup1.ItemIndex := 1;
+        JuliaSync := False;
+        Edit1.Text := '1200';
+        jcx := QDFromDouble(-0.3905408702);
+        jcy := QDFromDouble(-0.5867879073);
+        zoom := QDFromDouble(1.2);
+        moveX := QDFromDouble(0.0);
+        moveY := QDFromDouble(0.0);
+      end;
+  end;
+
+
+  cxmin := cxminabs;
+  cxmax := cxmaxabs;
+  cymin := cyminabs;
+  cymax := cymaxabs;
+
+  if RadioGroup1.ItemIndex = 0 then
+  begin
+    JuliaImage.Hide;
+    MandelbrotImage.Show;
+    ixmax := MandelbrotImage.Width;
+    iymax := MandelbrotImage.Height;
+  end
+  else
+  begin
+    MandelbrotImage.Hide;
+    JuliaImage.Show;
+    ixmax := JuliaImage.Width;
+    iymax := JuliaImage.Height;
+  end;
+
+  UpdateInfo();
+  PushZoomHistory;
+  BitBtn2Click(nil);
+end;
+
+procedure TForm1.SaveBookmarkBtnClick(Sender: TObject);
+var
+  Ini: TIniFile;
+  FS: TFormatSettings;
+begin
+  if not ThreadsDone then Exit;
+
+  if RadioGroup1.ItemIndex = 0 then
+    BookmarkSaveDialog.FileName := 'Mandelbrot_Zoom_' + FloatToStrF(MZoom, ffExponent, 2, 2) + '.fbm'
+  else
+    BookmarkSaveDialog.FileName := 'Julia_Zoom_' + FloatToStrF(QDToDouble(zoom), ffExponent, 2, 2) + '.fbm';
+
+  if BookmarkSaveDialog.Execute then
+  begin
+    FS := DefaultFormatSettings;
+    Ini := TIniFile.Create(BookmarkSaveDialog.FileName);
+    try
+      Ini.WriteInteger('General', 'FractalType', RadioGroup1.ItemIndex);
+      Ini.WriteInteger('General', 'MaxIterations', StrToIntDef(Edit1.Text, 200));
+      Ini.WriteInteger('General', 'Palette', RadioGroup2.ItemIndex);
+      Ini.WriteInteger('General', 'PhaseOffset', PaletteTrackBar.Position);
+      Ini.WriteInteger('General', 'DensityPos', DensityTrackBar.Position);
+      Ini.WriteBool('General', 'SmoothColor', SmoothColorCheckBox.Checked);
+      Ini.WriteBool('General', 'MandelSSAA', MSSAACheckBox.Checked);
+      Ini.WriteBool('General', 'JuliaSSAA', JSSAACheckBox1.Checked);
+      Ini.WriteBool('General', 'DEM', DEMCheckBox.Checked);
+      Ini.WriteInteger('General', 'FilamentR', FilamentColor.R);
+      Ini.WriteInteger('General', 'FilamentG', FilamentColor.G);
+      Ini.WriteInteger('General', 'FilamentB', FilamentColor.B);
+
+      // Lossless 256-bit Mandelbrot state (all 4 limbs)
+      SaveQDToIni(Ini, 'Mandelbrot', 'cxmin', cxminabs);
+      SaveQDToIni(Ini, 'Mandelbrot', 'cxmax', cxmaxabs);
+      SaveQDToIni(Ini, 'Mandelbrot', 'cymin', cyminabs);
+      SaveQDToIni(Ini, 'Mandelbrot', 'cymax', cymaxabs);
+      Ini.WriteString('Mandelbrot', 'MZoom', FloatToStrF(MZoom, ffExponent, 17, 2, FS));
+
+      // Lossless 256-bit Julia state (all 4 limbs)
+      SaveQDToIni(Ini, 'Julia', 'jcx', jcx);
+      SaveQDToIni(Ini, 'Julia', 'jcy', jcy);
+      SaveQDToIni(Ini, 'Julia', 'zoom', zoom);
+      SaveQDToIni(Ini, 'Julia', 'moveX', moveX);
+      SaveQDToIni(Ini, 'Julia', 'moveY', moveY);
+      Ini.WriteBool('Julia', 'JuliaSync', JuliaSync);
+    finally
+      Ini.Free;
+    end;
+
+    MessageBox(0, PChar('Bookmark saved to ' + BookmarkSaveDialog.FileName), PChar('Bookmark Saved'), MB_ICONINFORMATION);
+  end;
+end;
+
+procedure TForm1.LoadBookmarkBtnClick(Sender: TObject);
+var
+  Ini: TIniFile;
+  FS: TFormatSettings;
+  fType: Integer;
+begin
+  if not ThreadsDone then Exit;
+
+  if BookmarkOpenDialog.Execute then
+  begin
+    FS := DefaultFormatSettings;
+    Ini := TIniFile.Create(BookmarkOpenDialog.FileName);
+    try
+      fType := Ini.ReadInteger('General', 'FractalType', 0);
+      Edit1.Text := IntToStr(Ini.ReadInteger('General', 'MaxIterations', 200));
+      RadioGroup2.ItemIndex := Ini.ReadInteger('General', 'Palette', 0);
+      PaletteTrackBar.Position := Ini.ReadInteger('General', 'PhaseOffset', 0);
+      DensityTrackBar.Position := Ini.ReadInteger('General', 'DensityPos', DensityTrackBar.Position);
+      SmoothColorCheckBox.Checked := Ini.ReadBool('General', 'SmoothColor', True);
+      MSSAACheckBox.Checked := Ini.ReadBool('General', 'MandelSSAA', False);
+      JSSAACheckBox1.Checked := Ini.ReadBool('General', 'JuliaSSAA', False);
+      DEMCheckBox.Checked := Ini.ReadBool('General', 'DEM', False);
+      FilamentColor.R := Byte(Ini.ReadInteger('General', 'FilamentR', 255));
+      FilamentColor.G := Byte(Ini.ReadInteger('General', 'FilamentG', 20));
+      FilamentColor.B := Byte(Ini.ReadInteger('General', 'FilamentB', 30));
+      UpdateFilamentColorSwatch;
+
+      // Restore 256-bit Mandelbrot coordinates
+      cxminabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cxmin', QDFromDouble(-2.01));
+      cxmaxabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cxmax', QDFromDouble(2.01));
+      cyminabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cymin', QDFromDouble(-2.01));
+      cymaxabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cymax', QDFromDouble(2.01));
+      cxmin := cxminabs;
+      cxmax := cxmaxabs;
+      cymin := cyminabs;
+      cymax := cymaxabs;
+      MZoom := StrToFloatDef(Ini.ReadString('Mandelbrot', 'MZoom', '1.0'), 1.0, FS);
+
+      // Restore 256-bit Julia coordinates
+      jcx := LoadQDFromIni(Ini, 'Julia', 'jcx', QDFromDouble(-0.7));
+      jcy := LoadQDFromIni(Ini, 'Julia', 'jcy', QDFromDouble(0.27015));
+      zoom := LoadQDFromIni(Ini, 'Julia', 'zoom', QDFromDouble(1.0));
+      moveX := LoadQDFromIni(Ini, 'Julia', 'moveX', QDFromDouble(0.0));
+      moveY := LoadQDFromIni(Ini, 'Julia', 'moveY', QDFromDouble(0.0));
+      JuliaSync := Ini.ReadBool('Julia', 'JuliaSync', False);
+
+      if fType = 1 then
+      begin
+        RadioGroup1.ItemIndex := 1;
+        MandelbrotImage.Hide;
+        JuliaImage.Show;
+        ixmax := JuliaImage.Width;
+        iymax := JuliaImage.Height;
+      end
+      else
+      begin
+        RadioGroup1.ItemIndex := 0;
+        JuliaImage.Hide;
+        MandelbrotImage.Show;
+        ixmax := MandelbrotImage.Width;
+        iymax := MandelbrotImage.Height;
+      end;
+
+      if RadioGroup2.ItemIndex >= 0 then
+        Form1.Pallette := RadioGroup2.ItemIndex + 1;
+
+      PresetComboBox.ItemIndex := 0;
+      UpdateInfo();
+      PushZoomHistory;
+      BitBtn2Click(nil);
+    finally
+      Ini.Free;
+    end;
+  end;
 end;
 
 { TMyMandelbrotThread }
@@ -2901,6 +3223,9 @@ begin
   BitBtn2.Enabled := True;
   BitBtn3.Enabled := True;
   FilamentColorBtn.Enabled := True;
+  PresetComboBox.Enabled := True;
+  SaveBookmarkBtn.Enabled := True;
+  LoadBookmarkBtn.Enabled := True;
   Timer1.Enabled := False;
   Timer1Timer(nil);
   Screen.Cursor := crDefault;
@@ -2925,6 +3250,9 @@ begin
   BitBtn2.Enabled := False;
   BitBtn3.Enabled := False;
   FilamentColorBtn.Enabled := False;
+  PresetComboBox.Enabled := False;
+  SaveBookmarkBtn.Enabled := False;
+  LoadBookmarkBtn.Enabled := False;
   Timer1.Enabled := True;
 end;
 
@@ -3482,6 +3810,7 @@ begin
     end;
   end;
 end;
+
 
 
 procedure TForm1.MandelbrotImageMouseDown(Sender: TObject; Button: TMouseButton;
@@ -4082,11 +4411,13 @@ begin
   RedoZoom;
 end;
 
+
 procedure TForm1.PaletteTrackBarChange(Sender: TObject);
 begin
   BaseColorsDirty := True;
   RecolorActiveFractal;
 end;
+
 
 procedure TForm1.BitBtn2Click(Sender: TObject);
 var
