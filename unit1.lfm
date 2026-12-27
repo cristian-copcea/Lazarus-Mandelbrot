@@ -1,11 +1,11 @@
 object Form1: TForm1
-  Left = -53
-  Height = 819
-  Top = -1698
-  Width = 1268
+  Left = 620
+  Height = 809
+  Top = -1688
+  Width = 1024
   Caption = 'Fractals'
-  ClientHeight = 819
-  ClientWidth = 1268
+  ClientHeight = 809
+  ClientWidth = 1024
   DefaultMonitor = dmMainForm
   DesignTimePPI = 120
   Icon.Data = {
@@ -1620,28 +1620,28 @@ object Form1: TForm1
   OnKeyDown = FormKeyDown
   object Panel2: TPanel
     Left = 0
-    Height = 819
+    Height = 809
     Top = 0
-    Width = 790
+    Width = 546
     Align = alClient
     AutoSize = True
     BevelInner = bvLowered
     BorderStyle = bsSingle
-    ClientHeight = 815
-    ClientWidth = 786
+    ClientHeight = 805
+    ClientWidth = 542
     TabOrder = 0
     object ScrollBox1: TScrollBox
       Left = 2
-      Height = 811
+      Height = 801
       Top = 2
-      Width = 782
+      Width = 538
       HorzScrollBar.Increment = 23
       HorzScrollBar.Page = 520
       VertScrollBar.Increment = 22
       VertScrollBar.Page = 363
       Align = alClient
-      ClientHeight = 807
-      ClientWidth = 778
+      ClientHeight = 797
+      ClientWidth = 534
       TabOrder = 0
       object MandelbrotImage: TImage
         Left = 0
@@ -1672,9 +1672,9 @@ object Form1: TForm1
         OnResize = JuliaImageResize
       end
       object Shape1: TShape
-        Left = 201
+        Left = 108
         Height = 160
-        Top = 345
+        Top = 340
         Width = 188
         Anchors = []
         Brush.Color = clNone
@@ -1696,14 +1696,14 @@ object Form1: TForm1
     end
   end
   object Panel3: TPanel
-    Left = 790
-    Height = 819
+    Left = 546
+    Height = 809
     Top = 0
     Width = 478
     Align = alRight
     BevelInner = bvLowered
     BorderStyle = bsSingle
-    ClientHeight = 815
+    ClientHeight = 805
     ClientWidth = 474
     TabOrder = 1
     object Panel4: TPanel
@@ -1997,7 +1997,7 @@ object Form1: TForm1
           Left = 10
           Height = 64
           Top = 101
-          Width = 222
+          Width = 206
           AutoFill = True
           Caption = 'Color Pallette'
           ChildSizing.LeftRightSpacing = 6
@@ -2008,7 +2008,7 @@ object Form1: TForm1
           ChildSizing.Layout = cclTopToBottomThenLeftToRight
           ChildSizing.ControlsPerLine = 1
           ClientHeight = 39
-          ClientWidth = 218
+          ClientWidth = 202
           ColumnLayout = clVerticalThenHorizontal
           Columns = 4
           ItemIndex = 0
@@ -2096,10 +2096,10 @@ object Form1: TForm1
           ParentFont = False
         end
         object Edit1: TEdit
-          Left = 248
+          Left = 329
           Height = 28
           Hint = 'Input divergence iterations'
-          Top = 128
+          Top = 137
           Width = 129
           NumbersOnly = True
           ParentShowHint = False
@@ -2109,12 +2109,15 @@ object Form1: TForm1
           OnChange = Edit1Change
         end
         object Label4: TLabel
-          Left = 245
+          Left = 220
           Height = 20
-          Top = 100
-          Width = 148
-          Caption = 'Divergence Iterations :'
+          Hint = 'Divergence iterations'
+          Top = 139
+          Width = 95
+          Caption = 'Div Iterations :'
           ParentColor = False
+          ParentShowHint = False
+          ShowHint = True
         end
         object Label32: TLabel
           Left = 430
@@ -2130,13 +2133,6 @@ object Form1: TForm1
           ParentShowHint = False
           ShowHint = True
           OnClick = Label32Click
-        end
-        object SpeedButton1: TSpeedButton
-          Left = 400
-          Height = 40
-          Top = 116
-          Width = 48
-          Caption = 'Hide'
         end
         object PaletteTrackBar: TTrackBar
           Left = 13
@@ -2154,9 +2150,9 @@ object Form1: TForm1
           TabOrder = 6
         end
         object DEMCheckBox: TCheckBox
-          Left = 176
+          Left = 237
           Height = 24
-          Top = 71
+          Top = 81
           Width = 177
           Caption = 'Highlight thin filaments'
           TabOrder = 7
@@ -2184,6 +2180,17 @@ object Form1: TForm1
           ShowHint = True
           ParentShowHint = False
           OnClick = RedoZoom
+        end
+        object SmoothColorCheckBox: TCheckBox
+          Left = 237
+          Height = 24
+          Top = 106
+          Width = 119
+          Caption = 'Smooth Colors'
+          Checked = True
+          State = cbChecked
+          TabOrder = 8
+          OnChange = SmoothColorCheckBoxChange
         end
       end
       object Panel7: TPanel
