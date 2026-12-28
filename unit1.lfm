@@ -1,7 +1,7 @@
 object Form1: TForm1
-  Left = -786
+  Left = -415
   Height = 830
-  Top = -1730
+  Top = -1859
   Width = 1593
   Caption = 'Fractals'
   ClientHeight = 830
@@ -1638,7 +1638,7 @@ object Form1: TForm1
       HorzScrollBar.Increment = 23
       HorzScrollBar.Page = 520
       VertScrollBar.Increment = 22
-      VertScrollBar.Page = 363
+      VertScrollBar.Page = 813
       Align = alClient
       ClientHeight = 818
       ClientWidth = 1103
@@ -1693,6 +1693,16 @@ object Form1: TForm1
         Width = 75
         Caption = 'Rendering: '
         ParentColor = False
+      end
+      object MiniMapPaintBox: TPaintBox
+        Cursor = crSizeAll
+        Left = 0
+        Height = 150
+        Hint = 'Mini-Map Overview: Drag to move | Left-click to jump | Right-click to preview Julia Set'
+        Top = 663
+        Width = 150
+        ParentShowHint = False
+        ShowHint = True
       end
     end
   end
@@ -2215,6 +2225,21 @@ object Form1: TForm1
           )
           TabOrder = 11
           Text = 'Engine Select'
+        end
+        object Formula: TComboBox
+          Left = 174
+          Height = 28
+          Top = 49
+          Width = 125
+          ItemHeight = 20
+          Items.Strings = (
+            'Standard'
+            'Burning Ship'
+            'Tricorn'
+          )
+          TabOrder = 12
+          Text = 'Formula'
+          OnChange = FormulaChange
         end
       end
       object Panel7: TPanel

@@ -39,6 +39,7 @@ type
     IsMandelbrot: boolean;
     // Mandelbrot viewport (256-bit TQDouble)
     cxmin, cxmax, cymin, cymax: TQDouble;
+    FormulaType: integer;
     MZoom: extended;
     // Julia viewport (256-bit TQDouble)
     jcx, jcy, zoom, moveX, moveY: TQDouble;
@@ -47,6 +48,7 @@ type
 
   TMInitParam = record
     CPU: integer;
+    FormulaType: integer;
     Fcxmin: TQDouble;
     Fcxmax: TQDouble;
     Fcymin: TQDouble;
@@ -65,6 +67,7 @@ type
 
   TJInitParam = record
     CPU: integer;
+    FormulaType: integer;
     SaveZoom: integer;
     Fixmax: int64;
     Fiymax: int64;
@@ -170,7 +173,9 @@ type
     BitBtn2: TBitBtn;
     BitBtn3: TBitBtn;
     BookmarkOpenDialog: TOpenDialog;
+    Formula: TComboBox;
     EngineSelection: TComboBox;
+    MiniMapPaintBox: TPaintBox;
     PresetComboBox: TComboBox;
     FilamentColorBtn: TPanel;
     Label5: TLabel;
@@ -289,6 +294,15 @@ type
       Shift: TShiftState; X, Y: integer);
     procedure FilamentColorBtnClick(Sender: TObject);
     procedure EngineSelectionChange(Sender: TObject);
+    procedure MiniMapPaintBoxPaint(Sender: TObject);
+    procedure MiniMapPaintBoxMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: integer);
+    procedure MiniMapPaintBoxMouseMove(Sender: TObject; Shift: TShiftState;
+      X, Y: integer);
+    procedure MiniMapPaintBoxMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: integer);
+    procedure FormulaChange(Sender: TObject);
+
   private
     CPU: integer;
     SysTotalRAMBytes: uint64;
@@ -348,6 +362,17 @@ type
     PerturbData: TPerturbData;
 
     OpenCLEngine: TOpenCLFractalEngine;
+
+    MiniMapBitmap: TBitmap;
+    MiniMapLastPalette: integer;
+    MiniMapLastPhase: integer;
+    MiniMapLastDensity: integer;
+    MiniMapDragging: boolean;
+    MiniMapMoved: boolean;
+    MiniMapDragStartX: integer;
+    MiniMapDragStartY: integer;
+    MiniMapLastFormula: integer;
+
     function TryRenderOnGPU(targetW, targetH: int64): boolean;
     procedure UpdateHistoryButtons;
     procedure DetectSystemCapabilities;
@@ -370,6 +395,9 @@ type
     procedure ApplyDEMOverlayToBitmap(Bmp: TBitmap);
     procedure UpdateFormTitle;
     function ExceedsSelectedGPUZoomLimit(const nextStepW, nextStepH: double): boolean;
+
+    procedure BuildMiniMapBitmap;
+    procedure UpdateMiniMap;
   public
   end;
 
@@ -752,6 +780,7 @@ begin
 
   Result := Result + LineEnding + '(Right-click to copy all coordinates)';
 end;
+
 function QDToPlainDecimal(const a: TQDouble; Decimals: integer = 6): string;
 var
   r: TQDouble;
@@ -1613,11 +1642,12 @@ type
   TSingle4 = array[0..3] of single;
 
 procedure Mandelbrot4xPascal(const cx4: TDouble4; cy: double;
-  MaxIter: integer; out iters4: TInt4; out smooth4: TSingle4); inline;
+  MaxIter, FormulaType: integer; out iters4: TInt4; out smooth4: TSingle4); inline;
 const
   BAILOUT2 = 256.0;
 var
   zx, zy, zx2, zy2, mag2: TDouble4;
+  ax, ay: double;
   active: array[0..3] of boolean;
   k, iter: integer;
   anyActive: boolean;
@@ -1643,8 +1673,23 @@ begin
         mag2[k] := zx2[k] + zy2[k];
         if mag2[k] < BAILOUT2 then
         begin
-          zy[k] := 2.0 * zx[k] * zy[k] + cy;
-          zx[k] := zx2[k] - zy2[k] + cx4[k];
+          case FormulaType of
+            1: begin
+              ax := Abs(zx[k]);
+              ay := Abs(zy[k]);
+            end; // Burning Ship
+            2: begin
+              ax := zx[k];
+              ay := -zy[k];
+            end;          // Tricorn (Mandelbar)
+            else
+            begin
+              ax := zx[k];
+              ay := zy[k];
+            end;         // Mandelbrot
+          end;
+          zy[k] := 2.0 * ax * ay + cy;
+          zx[k] := ax * ax - ay * ay + cx4[k];
           zx2[k] := zx[k] * zx[k];
           zy2[k] := zy[k] * zy[k];
           Inc(iters4[k]);
@@ -1665,6 +1710,7 @@ begin
     if active[k] then
       smooth4[k] := single(MaxIter);
 end;
+
 
 procedure BuildJuliaPerturbationData(const moveX, moveY, jcx, jcy: TQDouble;
   zoomVal: double; MaxIter: integer; out PData: TPerturbData);
@@ -1815,24 +1861,26 @@ begin
   PData.MaxRefIter := n;
 end;
 
-function CalcMandelbrotIterations(const cxQD, cyQD: TQDouble; MaxIter: integer): integer;
+function CalcMandelbrotIterations(const cxQD, cyQD: TQDouble;
+  MaxIter: integer; FormulaType: integer = 0): integer;
 var
-  cx, cy, zx, zy, zx2, zy2: double;
+  cx, cy, zx, zy, zx2, zy2, ax, ay: double;
   cy2, dx, q: double;
-  zxQD, zyQD, zx2QD, zy2QD: TQDouble;
+  zxQD, zyQD, axQD, ayQD, zx2QD, zy2QD: TQDouble;
 begin
   cx := QDToDouble(cxQD);
   cy := QDToDouble(cyQD);
-  cy2 := cy * cy;
-
-  dx := cx + 1.0;
-  if (dx * dx + cy2) < 0.0625 then
-    Exit(MaxIter);
-
-  dx := cx - 0.25;
-  q := dx * dx + cy2;
-  if (q * (q + dx)) < (0.25 * cy2) then
-    Exit(MaxIter);
+  if FormulaType = 0 then
+  begin
+    cy2 := cy * cy;
+    dx := cx + 1.0;
+    if (dx * dx + cy2) < 0.0625 then
+      Exit(MaxIter);
+    dx := cx - 0.25;
+    q := dx * dx + cy2;
+    if (q * (q + dx)) < (0.25 * cy2) then
+      Exit(MaxIter);
+  end;
 
   if (Abs(cxQD.x1) > 0.0) or (Abs(cyQD.x1) > 0.0) then
   begin
@@ -1843,8 +1891,29 @@ begin
     Result := 0;
     while (Result < MaxIter) and ((zx2QD.x0 + zy2QD.x0) < 4.0) do
     begin
-      zyQD := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), cyQD);
-      zxQD := QDAdd(QDSub(zx2QD, zy2QD), cxQD);
+      case FormulaType of
+        1:
+        begin
+          if QDToDouble(zxQD) < 0.0 then axQD := QDNeg(zxQD)
+          else
+            axQD := zxQD;
+          if QDToDouble(zyQD) < 0.0 then ayQD := QDNeg(zyQD)
+          else
+            ayQD := zyQD;
+        end;
+        2:
+        begin
+          axQD := zxQD;
+          ayQD := QDNeg(zyQD);
+        end;
+        else
+        begin
+          axQD := zxQD;
+          ayQD := zyQD;
+        end;
+      end;
+      zyQD := QDAdd(QDMulDouble(QDMul(axQD, ayQD), 2.0), cyQD);
+      zxQD := QDAdd(QDSub(QDSqr(axQD), QDSqr(ayQD)), cxQD);
       zx2QD := QDSqr(zxQD);
       zy2QD := QDSqr(zyQD);
       Inc(Result);
@@ -1859,8 +1928,23 @@ begin
     Result := 0;
     while (Result < MaxIter) and (zx2 + zy2 < 4.0) do
     begin
-      zy := 2.0 * zx * zy + cy;
-      zx := zx2 - zy2 + cx;
+      case FormulaType of
+        1: begin
+          ax := Abs(zx);
+          ay := Abs(zy);
+        end;
+        2: begin
+          ax := zx;
+          ay := -zy;
+        end;
+        else
+        begin
+          ax := zx;
+          ay := zy;
+        end;
+      end;
+      zy := 2.0 * ax * ay + cy;
+      zx := ax * ax - ay * ay + cx;
       zx2 := zx * zx;
       zy2 := zy * zy;
       Inc(Result);
@@ -1869,10 +1953,10 @@ begin
 end;
 
 function CalcJuliaIterations(const zx0QD, zy0QD, cxQD, cyQD: TQDouble;
-  MaxIter: integer): integer;
+  MaxIter: integer; FormulaType: integer = 0): integer;
 var
-  zx, zy, cx, cy, tmp: double;
-  zxQD, zyQD, zx2QD, zy2QD: TQDouble;
+  zx, zy, cx, cy, ax, ay, tmp: double;
+  zxQD, zyQD, axQD, ayQD, zx2QD, zy2QD: TQDouble;
 begin
   if (Abs(zx0QD.x1) > 0.0) or (Abs(zy0QD.x1) > 0.0) or (Abs(cxQD.x1) > 0.0) or
     (Abs(cyQD.x1) > 0.0) then
@@ -1884,8 +1968,29 @@ begin
     Result := 0;
     while ((zx2QD.x0 + zy2QD.x0) < 4.0) and (Result < MaxIter) do
     begin
-      zyQD := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), cyQD);
-      zxQD := QDAdd(QDSub(zx2QD, zy2QD), cxQD);
+      case FormulaType of
+        1:
+        begin
+          if QDToDouble(zxQD) < 0.0 then axQD := QDNeg(zxQD)
+          else
+            axQD := zxQD;
+          if QDToDouble(zyQD) < 0.0 then ayQD := QDNeg(zyQD)
+          else
+            ayQD := zyQD;
+        end;
+        2:
+        begin
+          axQD := zxQD;
+          ayQD := QDNeg(zyQD);
+        end;
+        else
+        begin
+          axQD := zxQD;
+          ayQD := zyQD;
+        end;
+      end;
+      zyQD := QDAdd(QDMulDouble(QDMul(axQD, ayQD), 2.0), cyQD);
+      zxQD := QDAdd(QDSub(QDSqr(axQD), QDSqr(ayQD)), cxQD);
       zx2QD := QDSqr(zxQD);
       zy2QD := QDSqr(zyQD);
       Inc(Result);
@@ -1900,13 +2005,29 @@ begin
     Result := 0;
     while (zx * zx + zy * zy < 4.0) and (Result < MaxIter) do
     begin
-      tmp := zx * zx - zy * zy + cx;
-      zy := 2.0 * zx * zy + cy;
+      case FormulaType of
+        1: begin
+          ax := Abs(zx);
+          ay := Abs(zy);
+        end;
+        2: begin
+          ax := zx;
+          ay := -zy;
+        end;
+        else
+        begin
+          ax := zx;
+          ay := zy;
+        end;
+      end;
+      tmp := ax * ax - ay * ay + cx;
+      zy := 2.0 * ax * ay + cy;
       zx := tmp;
       Inc(Result);
     end;
   end;
 end;
+
 
 procedure AdjustZoomBoxAspect(ax1, ay1: integer; var ax2, ay2: integer;
   canvasW, canvasH: integer);
@@ -2114,6 +2235,7 @@ begin
     Ini := TIniFile.Create(BookmarkSaveDialog.FileName);
     try
       Ini.WriteInteger('General', 'FractalType', RadioGroup1.ItemIndex);
+      Ini.WriteInteger('General', 'FormulaType', Formula.ItemIndex);
       Ini.WriteInteger('General', 'MaxIterations', StrToIntDef(Edit1.Text, 200));
       Ini.WriteInteger('General', 'Palette', RadioGroup2.ItemIndex);
       Ini.WriteInteger('General', 'PhaseOffset', PaletteTrackBar.Position);
@@ -2126,14 +2248,12 @@ begin
       Ini.WriteInteger('General', 'FilamentG', FilamentColor.G);
       Ini.WriteInteger('General', 'FilamentB', FilamentColor.B);
 
-      // Lossless 256-bit Mandelbrot state (all 4 limbs)
       SaveQDToIni(Ini, 'Mandelbrot', 'cxmin', cxminabs);
       SaveQDToIni(Ini, 'Mandelbrot', 'cxmax', cxmaxabs);
       SaveQDToIni(Ini, 'Mandelbrot', 'cymin', cyminabs);
       SaveQDToIni(Ini, 'Mandelbrot', 'cymax', cymaxabs);
       Ini.WriteString('Mandelbrot', 'MZoom', FloatToStrF(MZoom, ffExponent, 17, 2, FS));
 
-      // Lossless 256-bit Julia state (all 4 limbs)
       SaveQDToIni(Ini, 'Julia', 'jcx', jcx);
       SaveQDToIni(Ini, 'Julia', 'jcy', jcy);
       SaveQDToIni(Ini, 'Julia', 'zoom', zoom);
@@ -2153,7 +2273,7 @@ procedure TForm1.LoadBookmarkBtnClick(Sender: TObject);
 var
   Ini: TIniFile;
   FS: TFormatSettings;
-  fType: integer;
+  fType, formIdx: integer;
 begin
   if not ThreadsDone then Exit;
 
@@ -2163,6 +2283,8 @@ begin
     Ini := TIniFile.Create(BookmarkOpenDialog.FileName);
     try
       fType := Ini.ReadInteger('General', 'FractalType', 0);
+      formIdx := Ini.ReadInteger('General', 'FormulaType', 0);
+      Formula.ItemIndex := EnsureRange(formIdx, 0, Formula.Items.Count - 1);
       Edit1.Text := IntToStr(Ini.ReadInteger('General', 'MaxIterations', 200));
       RadioGroup2.ItemIndex := Ini.ReadInteger('General', 'Palette', 0);
       PaletteTrackBar.Position := Ini.ReadInteger('General', 'PhaseOffset', 0);
@@ -2177,7 +2299,6 @@ begin
       FilamentColor.B := byte(Ini.ReadInteger('General', 'FilamentB', 30));
       UpdateFilamentColorSwatch;
 
-      // Restore 256-bit Mandelbrot coordinates
       cxminabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cxmin', QDFromDouble(-2.01));
       cxmaxabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cxmax', QDFromDouble(2.01));
       cyminabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cymin', QDFromDouble(-2.01));
@@ -2188,7 +2309,6 @@ begin
       cymax := cymaxabs;
       MZoom := StrToFloatDef(Ini.ReadString('Mandelbrot', 'MZoom', '1.0'), 1.0, FS);
 
-      // Restore 256-bit Julia coordinates
       jcx := LoadQDFromIni(Ini, 'Julia', 'jcx', QDFromDouble(-0.7));
       jcy := LoadQDFromIni(Ini, 'Julia', 'jcy', QDFromDouble(0.27015));
       zoom := LoadQDFromIni(Ini, 'Julia', 'zoom', QDFromDouble(1.0));
@@ -2226,6 +2346,7 @@ begin
   end;
 end;
 
+
 { TMyMandelbrotThread }
 
 constructor TMyMandelbrotThread.Create(CreateSuspended: boolean;
@@ -2250,6 +2371,9 @@ begin
   Self.ThreadNumber := ParamThreadNumber;
   Self.fForceTerminate := False;
   Self.fProgressPercent := 0;
+  Self.fMInitParam.FormulaType := MInitRecord.FormulaType;
+
+
   if not CreateSuspended then
     Self.Start;
 end;
@@ -2277,25 +2401,26 @@ const
     maxIter: integer; out outShade, outSmooth: single): integer; inline;
   var
     cx, cy, cy2, dx, q, dcRe, dcIm: double;
-    zxQD, zyQD, zx2QD, zy2QD: TQDouble;
+    zxQD, zyQD, axQD, ayQD, zx2QD, zy2QD: TQDouble;
     derRe, derIm, tmpD: double;
   begin
     outShade := 1.0;
     outSmooth := single(maxIter);
     cx := QDToDouble(cxQD);
     cy := QDToDouble(cyQD);
-    cy2 := cy * cy;
+    if fMInitParam.FormulaType = 0 then
+    begin
+      cy2 := cy * cy;
+      dx := cx + 1.0;
+      if (dx * dx + cy2) < 0.0625 then
+        Exit(maxIter);
+      dx := cx - 0.25;
+      q := dx * dx + cy2;
+      if (q * (q + dx)) < (0.25 * cy2) then
+        Exit(maxIter);
+    end;
 
-    dx := cx + 1.0;
-    if (dx * dx + cy2) < 0.0625 then
-      Exit(maxIter);
-
-    dx := cx - 0.25;
-    q := dx * dx + cy2;
-    if (q * (q + dx)) < (0.25 * cy2) then
-      Exit(maxIter);
-
-    if Form1.PerturbData.Active then
+    if (fMInitParam.FormulaType = 0) and Form1.PerturbData.Active then
     begin
       dcRe := QDToDouble(QDSub(cxQD, Form1.PerturbData.RefC_Re));
       dcIm := QDToDouble(QDSub(cyQD, Form1.PerturbData.RefC_Im));
@@ -2319,16 +2444,38 @@ const
 
     while (Result < maxIter) and ((zx2QD.x0 + zy2QD.x0) < BAILOUT2) do
     begin
+      case fMInitParam.FormulaType of
+        1:
+        begin
+          if QDToDouble(zxQD) < 0.0 then axQD := QDNeg(zxQD)
+          else
+            axQD := zxQD;
+          if QDToDouble(zyQD) < 0.0 then ayQD := QDNeg(zyQD)
+          else
+            ayQD := zyQD;
+        end;
+        2:
+        begin
+          axQD := zxQD;
+          ayQD := QDNeg(zyQD);
+        end;
+        else
+        begin
+          axQD := zxQD;
+          ayQD := zyQD;
+        end;
+      end;
+
       if fMInitParam.DEM then
       begin
-        cx := QDToDouble(zxQD);
-        cy := QDToDouble(zyQD);
+        cx := QDToDouble(axQD);
+        cy := QDToDouble(ayQD);
         tmpD := 2.0 * (cx * derRe - cy * derIm) + 1.0;
         derIm := 2.0 * (cx * derIm + cy * derRe);
         derRe := tmpD;
       end;
-      zyQD := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), cyQD);
-      zxQD := QDAdd(QDSub(zx2QD, zy2QD), cxQD);
+      zyQD := QDAdd(QDMulDouble(QDMul(axQD, ayQD), 2.0), cyQD);
+      zxQD := QDAdd(QDSub(QDSqr(axQD), QDSqr(ayQD)), cxQD);
       zx2QD := QDSqr(zxQD);
       zy2QD := QDSqr(zyQD);
       Inc(Result);
@@ -2350,7 +2497,7 @@ var
   totalSteps: int64;
   rowOffset: int64;
   saveIter: boolean;
-  cx, cy: double;
+  cx, cy, ax, ay: double;
   subCx, subCy: double;
   cy2, dx, q: double;
   pixelwidth: double;
@@ -2362,7 +2509,7 @@ var
   cx4: TDouble4;
   iters4: TInt4;
   smooth4: TSingle4;
-  allInside: boolean;
+  allInside, insideCardioid: boolean;
   cxQD, cyQD: TQDouble;
   subCxQD, subCyQD: TQDouble;
   pixelwidthQD: TQDouble;
@@ -2426,19 +2573,22 @@ begin
         begin
           if Self.fForceTerminate then Exit;
 
-          allInside := True;
+          allInside := (fMInitParam.FormulaType = 0);
           for k := 0 to 3 do
           begin
             cx := QDToDouble(Self.Fcxmin) + (localix + k) * pixelwidth;
             cx4[k] := cx;
 
-            dx := cx + 1.0;
-            if (dx * dx + cy2) >= 0.0625 then
+            if allInside then
             begin
-              dx := cx - 0.25;
-              q := dx * dx + cy2;
-              if (q * (q + dx)) >= (0.25 * cy2) then
-                allInside := False;
+              dx := cx + 1.0;
+              if (dx * dx + cy2) >= 0.0625 then
+              begin
+                dx := cx - 0.25;
+                q := dx * dx + cy2;
+                if (q * (q + dx)) >= (0.25 * cy2) then
+                  allInside := False;
+              end;
             end;
           end;
 
@@ -2458,7 +2608,8 @@ begin
           end
           else
           begin
-            Mandelbrot4xPascal(cx4, cy, maxiteration, iters4, smooth4);
+            Mandelbrot4xPascal(cx4, cy, maxiteration, fMInitParam.FormulaType,
+              iters4, smooth4);
             for k := 0 to 3 do
             begin
               if Self.SmoothColor then
@@ -2486,44 +2637,66 @@ begin
         cx := QDToDouble(Self.Fcxmin) + localix * pixelwidth;
         shade := 1.0;
         smoothVal := single(maxiteration);
-        dx := cx + 1.0;
-        if (dx * dx + cy2) < 0.0625 then
+        insideCardioid := False;
+        if fMInitParam.FormulaType = 0 then
+        begin
+          dx := cx + 1.0;
+          if (dx * dx + cy2) < 0.0625 then
+            insideCardioid := True
+          else
+          begin
+            dx := cx - 0.25;
+            q := dx * dx + cy2;
+            if (q * (q + dx)) < (0.25 * cy2) then
+              insideCardioid := True;
+          end;
+        end;
+
+        if insideCardioid then
           iteration := maxiteration
         else
         begin
-          dx := cx - 0.25;
-          q := dx * dx + cy2;
-          if (q * (q + dx)) < (0.25 * cy2) then
-            iteration := maxiteration
-          else
+          zx := 0.0;
+          zy := 0.0;
+          zx2 := 0.0;
+          zy2 := 0.0;
+          dzx := 0.0;
+          dzy := 0.0;
+          iteration := 0;
+          while (iteration < maxiteration) and (zx2 + zy2 < BAILOUT2) do
           begin
-            zx := 0.0;
-            zy := 0.0;
-            zx2 := 0.0;
-            zy2 := 0.0;
-            dzx := 0.0;
-            dzy := 0.0;
-            iteration := 0;
-            while (iteration < maxiteration) and (zx2 + zy2 < BAILOUT2) do
-            begin
-              if Self.DEM then
-              begin
-                tmpD := 2.0 * (zx * dzx - zy * dzy) + 1.0;
-                dzy := 2.0 * (zx * dzy + zy * dzx);
-                dzx := tmpD;
+            case fMInitParam.FormulaType of
+              1: begin
+                ax := Abs(zx);
+                ay := Abs(zy);
               end;
-              zy := 2.0 * zx * zy + cy;
-              zx := zx2 - zy2 + cx;
-              zx2 := zx * zx;
-              zy2 := zy * zy;
-              Inc(iteration);
+              2: begin
+                ax := zx;
+                ay := -zy;
+              end;
+              else
+              begin
+                ax := zx;
+                ay := zy;
+              end;
             end;
-            if iteration < maxiteration then
+            if Self.DEM then
             begin
-              smoothVal := ComputeSmoothIter(iteration, maxiteration, zx2 + zy2);
-              if Self.DEM then
-                shade := ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
+              tmpD := 2.0 * (ax * dzx - ay * dzy) + 1.0;
+              dzy := 2.0 * (ax * dzy + ay * dzx);
+              dzx := tmpD;
             end;
+            zy := 2.0 * ax * ay + cy;
+            zx := ax * ax - ay * ay + cx;
+            zx2 := zx * zx;
+            zy2 := zy * zy;
+            Inc(iteration);
+          end;
+          if iteration < maxiteration then
+          begin
+            smoothVal := ComputeSmoothIter(iteration, maxiteration, zx2 + zy2);
+            if Self.DEM then
+              shade := ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
           end;
         end;
 
@@ -2575,7 +2748,6 @@ begin
               2) or (Abs(iteration - Form1.IterBuffer[rowOffset +
               Self.Fixmax + localix]) >= 2);
           end;
-
           if not isEdge then Continue;
           cx := QDToDouble(Self.Fcxmin) + localix * pixelwidth;
           sumR := 0;
@@ -2590,45 +2762,66 @@ begin
               subCx := cx + ((2 * subIdx + 1) / 6.0) * pixelwidth;
               shade := 1.0;
               smoothVal := single(maxiteration);
-              dx := subCx + 1.0;
-              if (dx * dx + cy2) < 0.0625 then
+              insideCardioid := False;
+              if fMInitParam.FormulaType = 0 then
+              begin
+                dx := subCx + 1.0;
+                if (dx * dx + cy2) < 0.0625 then
+                  insideCardioid := True
+                else
+                begin
+                  dx := subCx - 0.25;
+                  q := dx * dx + cy2;
+                  if (q * (q + dx)) < (0.25 * cy2) then
+                    insideCardioid := True;
+                end;
+              end;
+              if insideCardioid then
                 iteration := maxiteration
               else
               begin
-                dx := subCx - 0.25;
-                q := dx * dx + cy2;
-                if (q * (q + dx)) < (0.25 * cy2) then
-                  iteration := maxiteration
-                else
+                zx := 0.0;
+                zy := 0.0;
+                zx2 := 0.0;
+                zy2 := 0.0;
+                dzx := 0.0;
+                dzy := 0.0;
+                iteration := 0;
+                while (iteration < maxiteration) and (zx2 + zy2 < BAILOUT2) do
                 begin
-                  zx := 0.0;
-                  zy := 0.0;
-                  zx2 := 0.0;
-                  zy2 := 0.0;
-                  dzx := 0.0;
-                  dzy := 0.0;
-                  iteration := 0;
-                  while (iteration < maxiteration) and (zx2 + zy2 < BAILOUT2) do
-                  begin
-                    if Self.DEM then
-                    begin
-                      tmpD := 2.0 * (zx * dzx - zy * dzy) + 1.0;
-                      dzy := 2.0 * (zx * dzy + zy * dzx);
-                      dzx := tmpD;
+                  case fMInitParam.FormulaType of
+                    1: begin
+                      ax := Abs(zx);
+                      ay := Abs(zy);
                     end;
-                    zy := 2.0 * zx * zy + subCy;
-                    zx := zx2 - zy2 + subCx;
-                    zx2 := zx * zx;
-                    zy2 := zy * zy;
-                    Inc(iteration);
+                    2: begin
+                      ax := zx;
+                      ay := -zy;
+                    end;
+                    else
+                    begin
+                      ax := zx;
+                      ay := zy;
+                    end;
                   end;
-                  if iteration < maxiteration then
+                  if Self.DEM then
                   begin
-                    smoothVal := ComputeSmoothIter(iteration, maxiteration, zx2 + zy2);
-                    if Self.DEM then
-                      shade :=
-                        ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
+                    tmpD := 2.0 * (ax * dzx - ay * dzy) + 1.0;
+                    dzy := 2.0 * (ax * dzy + ay * dzx);
+                    dzx := tmpD;
                   end;
+                  zy := 2.0 * ax * ay + subCy;
+                  zx := ax * ax - ay * ay + subCx;
+                  zx2 := zx * zx;
+                  zy2 := zy * zy;
+                  Inc(iteration);
+                end;
+                if iteration < maxiteration then
+                begin
+                  smoothVal := ComputeSmoothIter(iteration, maxiteration, zx2 + zy2);
+                  if Self.DEM then
+                    shade :=
+                      ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
                 end;
               end;
               if Self.SmoothColor then
@@ -2656,24 +2849,19 @@ begin
     for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
-
       cyQD := QDAdd(Self.Fcymin, QDMulDouble(pixelheightQD, localiy));
       rowPtr := Form1.RowPointers[localiy];
       rowOffset := localiy * Self.Fixmax;
-
       for localix := 0 to Self.Fixmax - 1 do
       begin
         if Self.fForceTerminate then Exit;
-
         cxQD := QDAdd(Self.Fcxmin, QDMulDouble(pixelwidthQD, localix));
         iteration := EvalDeepPoint(cxQD, cyQD, pixelwidth, maxiteration,
           shade, smoothVal);
-
         if Self.SmoothColor then
           curCol := LookupSmoothLUT(LUT, smoothVal, maxiteration)
         else
           curCol := LookupSmoothLUT(LUT, iteration, maxiteration);
-
         rowPtr[localix] := curCol;
         if saveIter then
         begin
@@ -2682,27 +2870,22 @@ begin
           Form1.DEMFactorBuffer[rowOffset + localix] := shade;
         end;
       end;
-
-      InterlockedExchange(fProgressPercent, (100 * (localiy - Self.fmyiymin + 1)) div
-        totalSteps);
+      InterlockedExchange(fProgressPercent,
+        (100 * (localiy - Self.fmyiymin + 1)) div totalSteps);
       if not Self.SSAA then
         InterlockedIncrement(Form1.CompletedRows);
     end;
-
     if Self.SSAA then
     begin
       for localiy := Self.fmyiymin to Self.fmyiymax - 1 do
       begin
         if Self.fForceTerminate then Exit;
-
         rowPtr := Form1.RowPointers[localiy];
         rowOffset := localiy * Self.Fixmax;
         cyQD := QDAdd(Self.Fcymin, QDMulDouble(pixelheightQD, localiy));
-
         for localix := 0 to Self.Fixmax - 1 do
         begin
           if Self.fForceTerminate then Exit;
-
           if (localiy = 0) or (localiy >= Self.Fiymax - 1) or
             (localix = 0) or (localix >= Self.Fixmax - 1) or (not saveIter) then
             isEdge := True
@@ -2716,14 +2899,11 @@ begin
               2) or (Abs(iteration - Form1.IterBuffer[rowOffset +
               Self.Fixmax + localix]) >= 2);
           end;
-
           if not isEdge then Continue;
-
           cxQD := QDAdd(Self.Fcxmin, QDMulDouble(pixelwidthQD, localix));
           sumR := 0;
           sumG := 0;
           sumB := 0;
-
           for k := 0 to 2 do
           begin
             subCyQD := QDAdd(cyQD, QDMulDouble(pixelheightQD, (2 * k + 1) / 6.0));
@@ -2732,35 +2912,32 @@ begin
               subCxQD := QDAdd(cxQD, QDMulDouble(pixelwidthQD, (2 * subIdx + 1) / 6.0));
               iteration := EvalDeepPoint(subCxQD, subCyQD, pixelwidth,
                 maxiteration, shade, smoothVal);
-
               if Self.SmoothColor then
                 curCol := LookupSmoothLUT(LUT, smoothVal, maxiteration)
               else
                 curCol := LookupSmoothLUT(LUT, iteration, maxiteration);
-
               sampleBGR := curCol;
               Inc(sumR, sampleBGR.R);
               Inc(sumG, sampleBGR.G);
               Inc(sumB, sampleBGR.B);
             end;
           end;
-
           rowPtr[localix].R := byte(sumR div 9);
           rowPtr[localix].G := byte(sumG div 9);
           rowPtr[localix].B := byte(sumB div 9);
         end;
-
         InterlockedExchange(fProgressPercent,
           (100 * (chunkHeight + (localiy - Self.fmyiymin + 1))) div totalSteps);
         InterlockedIncrement(Form1.CompletedRows);
       end;
     end;
   end;
-
   InterlockedExchange(fProgressPercent, 100);
   if not Self.fForceTerminate then
     Self.Synchronize(@ThreadFinished);
 end;
+
+
 { TMyJuliaThread }
 
 constructor TMyJuliaThread.Create(CreateSuspended: boolean;
@@ -2787,6 +2964,7 @@ begin
   Self.ThreadNumber := ParamThreadNumber;
   Self.fForceTerminate := False;
   Self.fProgressPercent := 0;
+  Self.fJInitParam.FormulaType := JInitRecord.FormulaType;
   if not CreateSuspended then
     Self.Start;
 end;
@@ -2810,18 +2988,17 @@ procedure TMyJuliaThread.DoJulia;
 const
   BAILOUT2 = 256.0;
 
-
   function EvalDeepJuliaPoint(pxOffset, pyOffset, dz0Re, dz0Im, pixelSize: double;
   const stepXQD, stepYQD: TQDouble; maxIter: integer;
     out outShade, outSmooth: single): integer; inline;
   var
-    zxQD, zyQD, zx2QD, zy2QD, chkXQD, chkYQD: TQDouble;
+    zxQD, zyQD, axQD, ayQD, zx2QD, zy2QD, chkXQD, chkYQD: TQDouble;
     dx, dy, derRe, derIm, tmpD: double;
     steps, periodLimit: integer;
   begin
     outShade := 1.0;
     outSmooth := single(maxIter);
-    if Form1.PerturbData.Active then
+    if (fJInitParam.FormulaType = 0) and Form1.PerturbData.Active then
     begin
       if fJInitParam.DEM then
         Result := EvalJuliaPerturbDEM(Form1.PerturbData, dz0Re, dz0Im,
@@ -2848,17 +3025,39 @@ const
 
     while ((zx2QD.x0 + zy2QD.x0) < BAILOUT2) and (Result < maxIter) do
     begin
+      case fJInitParam.FormulaType of
+        1:
+        begin
+          if QDToDouble(zxQD) < 0.0 then axQD := QDNeg(zxQD)
+          else
+            axQD := zxQD;
+          if QDToDouble(zyQD) < 0.0 then ayQD := QDNeg(zyQD)
+          else
+            ayQD := zyQD;
+        end;
+        2:
+        begin
+          axQD := zxQD;
+          ayQD := QDNeg(zyQD);
+        end;
+        else
+        begin
+          axQD := zxQD;
+          ayQD := zyQD;
+        end;
+      end;
+
       if fJInitParam.DEM then
       begin
-        dx := QDToDouble(zxQD);
-        dy := QDToDouble(zyQD);
+        dx := QDToDouble(axQD);
+        dy := QDToDouble(ayQD);
         tmpD := 2.0 * (dx * derRe - dy * derIm);
         derIm := 2.0 * (dx * derIm + dy * derRe);
         derRe := tmpD;
       end;
 
-      zyQD := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), fJInitParam.jcy);
-      zxQD := QDAdd(QDSub(zx2QD, zy2QD), fJInitParam.jcx);
+      zyQD := QDAdd(QDMulDouble(QDMul(axQD, ayQD), 2.0), fJInitParam.jcy);
+      zxQD := QDAdd(QDSub(QDSqr(axQD), QDSqr(ayQD)), fJInitParam.jcx);
       zx2QD := QDSqr(zxQD);
       zy2QD := QDSqr(zyQD);
       Inc(Result);
@@ -2888,7 +3087,7 @@ const
   end;
 
 var
-  jzx, jzy, tmp: double;
+  jzx, jzy, ax, ay, tmp: double;
   dzx, dzy, tmpD: double;
   shade, smoothVal: single;
   cx, cy: double;
@@ -2942,8 +3141,6 @@ begin
   saveIter := (not Form1.Saving) and (Length(Form1.IterBuffer) =
     Self.Fixmax * Self.Fiymax);
 
-
-
   if Self.SSAA then
     totalSteps := chunkHeight * 2
   else
@@ -2977,14 +3174,29 @@ begin
 
         while (jzx * jzx + jzy * jzy < BAILOUT2) and (i < Self.jmaxiterations) do
         begin
+          case fJInitParam.FormulaType of
+            1: begin
+              ax := Abs(jzx);
+              ay := Abs(jzy);
+            end;
+            2: begin
+              ax := jzx;
+              ay := -jzy;
+            end;
+            else
+            begin
+              ax := jzx;
+              ay := jzy;
+            end;
+          end;
           if Self.DEM then
           begin
-            tmpD := 2.0 * (jzx * dzx - jzy * dzy);
-            dzy := 2.0 * (jzx * dzy + jzy * dzx);
+            tmpD := 2.0 * (ax * dzx - ay * dzy);
+            dzy := 2.0 * (ax * dzy + ay * dzx);
             dzx := tmpD;
           end;
-          tmp := jzx * jzx - jzy * jzy + cx;
-          jzy := 2.0 * jzx * jzy + cy;
+          tmp := ax * ax - ay * ay + cx;
+          jzy := 2.0 * ax * ay + cy;
           jzx := tmp;
           Inc(i);
         end;
@@ -3062,14 +3274,29 @@ begin
 
               while (jzx * jzx + jzy * jzy < BAILOUT2) and (i < Self.jmaxiterations) do
               begin
+                case fJInitParam.FormulaType of
+                  1: begin
+                    ax := Abs(jzx);
+                    ay := Abs(jzy);
+                  end;
+                  2: begin
+                    ax := jzx;
+                    ay := -jzy;
+                  end;
+                  else
+                  begin
+                    ax := jzx;
+                    ay := jzy;
+                  end;
+                end;
                 if Self.DEM then
                 begin
-                  tmpD := 2.0 * (jzx * dzx - jzy * dzy);
-                  dzy := 2.0 * (jzx * dzy + jzy * dzx);
+                  tmpD := 2.0 * (ax * dzx - ay * dzy);
+                  dzy := 2.0 * (ax * dzy + ay * dzx);
                   dzx := tmpD;
                 end;
-                tmp := jzx * jzx - jzy * jzy + cx;
-                jzy := 2.0 * jzx * jzy + cy;
+                tmp := ax * ax - ay * ay + cx;
+                jzy := 2.0 * ax * ay + cy;
                 jzx := tmp;
                 Inc(i);
               end;
@@ -3112,7 +3339,6 @@ begin
     stepYQD := QDDivDouble(QDDivDouble(QDFromDouble(4.0), zoomVal), Self.Fiymax);
     stepXVal := QDToDouble(stepXQD);
     stepYVal := QDToDouble(stepYQD);
-
     if Form1.PerturbData.Active then
     begin
       refOffX := QDToDouble(QDSub(Self.moveX, Form1.PerturbData.RefC_Re));
@@ -3123,28 +3349,22 @@ begin
       refOffX := 0.0;
       refOffY := 0.0;
     end;
-
     for y := Self.fmyiymin to Self.fmyiymax - 1 do
     begin
       if Self.fForceTerminate then Exit;
-
       rowPtr := Form1.RowPointers[y];
       rowOffset := y * Self.Fixmax;
       dz0Im := (y - halfFiymax) * stepYVal + refOffY;
-
       for x := 0 to Self.Fixmax - 1 do
       begin
         if Self.fForceTerminate then Exit;
-
         dz0Re := (x - halfFixmax) * stepXVal + refOffX;
         i := EvalDeepJuliaPoint(x - halfFixmax, y - halfFiymax, dz0Re,
           dz0Im, stepXVal, stepXQD, stepYQD, Self.jmaxiterations, shade, smoothVal);
-
         if Self.SmoothColor then
           curCol := LookupSmoothLUT(LUT, smoothVal, Self.jmaxiterations)
         else
           curCol := LookupSmoothLUT(LUT, i, Self.jmaxiterations);
-
         rowPtr[x] := curCol;
         if saveIter then
         begin
@@ -3153,26 +3373,21 @@ begin
           Form1.DEMFactorBuffer[rowOffset + x] := shade;
         end;
       end;
-
       InterlockedExchange(fProgressPercent, (100 * (y - Self.fmyiymin + 1)) div
         totalSteps);
       if not Self.SSAA then
         InterlockedIncrement(Form1.CompletedRows);
     end;
-
     if Self.SSAA then
     begin
       for y := Self.fmyiymin to Self.fmyiymax - 1 do
       begin
         if Self.fForceTerminate then Exit;
-
         rowPtr := Form1.RowPointers[y];
         rowOffset := y * Self.Fixmax;
-
         for x := 0 to Self.Fixmax - 1 do
         begin
           if Self.fForceTerminate then Exit;
-
           if (y = 0) or (y >= Self.Fiymax - 1) or (x = 0) or
             (x >= Self.Fixmax - 1) or (not saveIter) then
             isEdge := True
@@ -3184,9 +3399,7 @@ begin
               (Abs(i - Form1.IterBuffer[rowOffset - Self.Fixmax + x]) >= 2) or
               (Abs(i - Form1.IterBuffer[rowOffset + Self.Fixmax + x]) >= 2);
           end;
-
           if not isEdge then Continue;
-
           sumR := 0;
           sumG := 0;
           sumB := 0;
@@ -3197,36 +3410,30 @@ begin
               dz0Re := ((x + ((2 * subIdx + 1) / 6.0)) - halfFixmax) *
                 stepXVal + refOffX;
               dz0Im := ((y + ((2 * k + 1) / 6.0)) - halfFiymax) * stepYVal + refOffY;
-
               i := EvalDeepJuliaPoint((x + ((2 * subIdx + 1) / 6.0)) -
                 halfFixmax, (y + ((2 * k + 1) / 6.0)) - halfFiymax,
                 dz0Re, dz0Im, stepXVal, stepXQD, stepYQD, Self.jmaxiterations,
                 shade, smoothVal);
-
               if Self.SmoothColor then
                 curCol := LookupSmoothLUT(LUT, smoothVal, Self.jmaxiterations)
               else
                 curCol := LookupSmoothLUT(LUT, i, Self.jmaxiterations);
-
               sampleBGR := curCol;
               Inc(sumR, sampleBGR.R);
               Inc(sumG, sampleBGR.G);
               Inc(sumB, sampleBGR.B);
             end;
           end;
-
           rowPtr[x].R := byte(sumR div 9);
           rowPtr[x].G := byte(sumG div 9);
           rowPtr[x].B := byte(sumB div 9);
         end;
-
         InterlockedExchange(fProgressPercent,
           (100 * (chunkHeight + (y - Self.fmyiymin + 1))) div totalSteps);
         InterlockedIncrement(Form1.CompletedRows);
       end;
     end;
   end;
-
   InterlockedExchange(fProgressPercent, 100);
   if not Self.fForceTerminate then
     Self.Synchronize(@ThreadFinished);
@@ -3321,6 +3528,7 @@ begin
     Form1.StopTime := now;
     ThreadsDone := True;
     EnableAllControls;
+    UpdateMiniMap;
   end;
 end;
 
@@ -3432,17 +3640,15 @@ procedure TForm1.CoordLabelMouseUp(Sender: TObject; Button: TMouseButton;
 begin
   if (Button = mbRight) and (Sender is TControl) then
   begin
-    if (Sender = JcxLabel) or (Sender = JcyLabel) or
-       (Sender = JPanXLabel) or (Sender = JPanYLabel) or
-       (Sender = JZoomLabel) then
+    if (Sender = JcxLabel) or (Sender = JcyLabel) or (Sender = JPanXLabel) or
+      (Sender = JPanYLabel) or (Sender = JZoomLabel) then
     begin
       Clipboard.AsText :=
-        'Julia Set Coordinates:' + LineEnding +
-        StripHintFooter(JcxLabel.Hint) + LineEnding +
-        StripHintFooter(JcyLabel.Hint) + LineEnding +
+        'Julia Set Coordinates:' + LineEnding + StripHintFooter(JcxLabel.Hint) +
+        LineEnding + StripHintFooter(JcyLabel.Hint) + LineEnding +
         StripHintFooter(JPanXLabel.Hint) + LineEnding +
-        StripHintFooter(JPanYLabel.Hint) + LineEnding +
-        'Zoom=' + QDToPlainDecimal(zoom, 6);
+        StripHintFooter(JPanYLabel.Hint) + LineEnding + 'Zoom=' +
+        QDToPlainDecimal(zoom, 6);
     end
     else
     begin
@@ -3451,8 +3657,8 @@ begin
         StripHintFooter(Mcx1minLabel.Hint) + LineEnding +
         StripHintFooter(Mcx2minLabel.Hint) + LineEnding +
         StripHintFooter(Mcy1minLabel.Hint) + LineEnding +
-        StripHintFooter(Mcy2minLabel.Hint) + LineEnding +
-        'Zoom=' + QDToPlainDecimal(QDFromDouble(MZoom), 6);
+        StripHintFooter(Mcy2minLabel.Hint) + LineEnding + 'Zoom=' +
+        QDToPlainDecimal(QDFromDouble(MZoom), 6);
     end;
   end;
 end;
@@ -3481,6 +3687,7 @@ begin
   SaveBookmarkBtn.Enabled := True;
   LoadBookmarkBtn.Enabled := True;
   EngineSelection.Enabled := Assigned(OpenCLEngine) and OpenCLEngine.Available;
+  Formula.Enabled := True;
   Timer1.Enabled := False;
   Timer1Timer(nil);
   Screen.Cursor := crDefault;
@@ -3510,6 +3717,7 @@ begin
   SaveBookmarkBtn.Enabled := False;
   LoadBookmarkBtn.Enabled := False;
   EngineSelection.Enabled := False;
+  Formula.Enabled := False;
   Timer1.Enabled := True;
 end;
 
@@ -3677,6 +3885,15 @@ begin
   end;
 end;
 
+procedure TForm1.FormulaChange(Sender: TObject);
+begin
+  if not ThreadsDone then Exit;
+  MiniMapLastFormula := -1; // Force Mini-Map to redraw with the new formula
+  UpdateInfo();
+  PushZoomHistory;
+  BitBtn2Click(nil);
+end;
+
 procedure TForm1.FormCreate(Sender: TObject);
 var
   LocalCPU, i: integer;
@@ -3797,6 +4014,15 @@ begin
   MandelbrotImage.Canvas.AutoRedraw := True;
   JuliaImage.Canvas.Brush.Color := clWhite;
   JuliaImage.Canvas.AutoRedraw := True;
+  if Formula.Items.Count = 0 then
+  begin
+    Formula.Items.Add('Mandelbrot');
+    Formula.Items.Add('Burning Ship');
+    Formula.Items.Add('Tricorn (Mandelbar)');
+  end;
+  Formula.Style := csDropDownList;
+  Formula.ItemIndex := 0;
+  Formula.OnChange := @FormulaChange;
   UpdateDefaultParameters();
   UpdateInfo();
   x1 := 1;
@@ -3842,6 +4068,12 @@ begin
   JPanYLabel.OnMouseUp := @CoordLabelMouseUp;
   MZoomLabel.OnMouseUp := @CoordLabelMouseUp;
   JZoomLabel.OnMouseUp := @CoordLabelMouseUp;
+
+  MiniMapPaintBox.OnPaint := @MiniMapPaintBoxPaint;
+  MiniMapPaintBox.OnMouseDown := @MiniMapPaintBoxMouseDown;
+  MiniMapPaintBox.OnMouseMove := @MiniMapPaintBoxMouseMove;
+  MiniMapPaintBox.OnMouseUp := @MiniMapPaintBoxMouseUp;
+  UpdateMiniMap;
 
 end;
 
@@ -3890,8 +4122,8 @@ begin
   JPanXLabel.Hint := 'Pan X=' + QDToFullString(MoveX);
   JPanYLabel.Hint := 'Pan Y=' + QDToFullString(MoveY);
   JZoomLabel.Caption := 'Zoom=' + FloatToStrF(QDToDouble(zoom), ffExponent, 4, 2);
-  JZoomLabel.Hint := 'Zoom=' + QDToPlainDecimal(zoom, 6) +
-    LineEnding + '(Right-click to copy all coordinates)';
+  JZoomLabel.Hint := 'Zoom=' + QDToPlainDecimal(zoom, 6) + LineEnding +
+    '(Right-click to copy all coordinates)';
 
   if JuliaSync then
   begin
@@ -3919,6 +4151,8 @@ begin
     Label20.Font.Color := clGreen;
     JDrawingLabel.Font.Color := clGreen;
   end;
+  UpdateMiniMap;
+
 end;
 
 procedure TForm1.UpdateInfoNonCommitted(const acx1, acx2, acy1, acy2: TQDouble);
@@ -3959,6 +4193,7 @@ var
   State: TZoomState;
 begin
   State.IsMandelbrot := (RadioGroup1.ItemIndex = 0);
+  State.FormulaType := Formula.ItemIndex;
   State.cxmin := cxminabs;
   State.cxmax := cxmaxabs;
   State.cymin := cyminabs;
@@ -3972,7 +4207,6 @@ begin
   State.moveY := moveY;
   State.JuliaSync := JuliaSync;
 
-  // Truncate any forward "Redo" entries if we branched off after an Undo
   if ZoomHistoryIndex < High(ZoomHistory) then
     SetLength(ZoomHistory, ZoomHistoryIndex + 1);
 
@@ -3984,6 +4218,7 @@ end;
 
 procedure TForm1.ApplyZoomState(const State: TZoomState);
 begin
+  Formula.ItemIndex := EnsureRange(State.FormulaType, 0, Formula.Items.Count - 1);
   cxmin := State.cxmin;
   cxmax := State.cxmax;
   cymin := State.cymin;
@@ -4022,6 +4257,7 @@ begin
   UpdateInfo();
   BitBtn2Click(nil);
 end;
+
 
 procedure TForm1.UndoZoom;
 begin
@@ -4197,7 +4433,7 @@ begin
   begin
     curCx := QDInterp(cxminabs, cxmaxabs, X, MandelbrotImage.Width);
     curCy := QDInterp(cyminabs, cymaxabs, Y, MandelbrotImage.Height);
-    iterCount := CalcMandelbrotIterations(curCx, curCy, maxIter);
+    iterCount := CalcMandelbrotIterations(curCx, curCy, maxIter, Formula.ItemIndex);
     if iterCount >= maxIter then
       divergence := 'none'
     else
@@ -4358,7 +4594,8 @@ begin
     curZxQD := QDAdd(moveX, QDMulDouble(stepXQD, X - ixmax * 0.5));
     curZyQD := QDAdd(moveY, QDMulDouble(stepYQD, Y - iymax * 0.5));
 
-    iterCount := CalcJuliaIterations(curZxQD, curZyQD, jcx, jcy, maxIter);
+    iterCount := CalcJuliaIterations(curZxQD, curZyQD, jcx, jcy,
+      maxIter, Formula.ItemIndex);
     if iterCount >= maxIter then
       divergence := 'none'
     else
@@ -4734,6 +4971,9 @@ begin
   finally
     Bmp.Free;
   end;
+  MiniMapPaintBox.BringToFront;
+  UpdateMiniMap;
+
 end;
 
 
@@ -4779,9 +5019,9 @@ begin
 
   if (OpenCLEngine.GPUCount > 1) and (EngineSelection.ItemIndex =
     EngineSelection.Items.Count - 1) then
-    gpuIdx := -1 // All GPUs in parallel
+    gpuIdx := -1
   else
-    gpuIdx := EngineSelection.ItemIndex - 1; // Specific GPU (0, 1, ...)
+    gpuIdx := EngineSelection.ItemIndex - 1;
 
   maxIter := StrToIntDef(Form1.Edit1.Text, 200);
   useDEM := Form1.DEMCheckBox.Checked;
@@ -4795,7 +5035,6 @@ begin
   SetLength(SmoothIterBuffer, targetW * targetH);
   SetLength(DEMFactorBuffer, targetW * targetH);
 
-  // Flatten RefOrbit into interleaved Single [re0, im0, re1, im1, ...] for native fp32 GPU speed
   if PerturbData.Active and (PerturbData.MaxRefIter >= 0) then
   begin
     SetLength(refFlat, (PerturbData.MaxRefIter + 1) * 2);
@@ -4815,7 +5054,6 @@ begin
     stepH := QDToDouble(QDSub(Form1.cymax, Form1.cymin)) / targetH;
     if ExceedsSelectedGPUZoomLimit(stepW, stepH) then
     begin
-      // Automatically switch to CPU so the preset/bookmark still renders cleanly!
       EngineSelection.ItemIndex := 0;
       UpdateFormTitle;
       Exit(False);
@@ -4831,8 +5069,8 @@ begin
       baseStartIm := QDToDouble(Form1.cymin);
     end;
 
-    gpuOK := OpenCLEngine.RenderMandelbrotGPU(gpuIdx, targetW,
-      targetH, maxIter, PerturbData.Active, useDEM, baseStartRe,
+    gpuOK := OpenCLEngine.RenderMandelbrotGPU(gpuIdx, Formula.ItemIndex,
+      targetW, targetH, maxIter, PerturbData.Active, useDEM, baseStartRe,
       baseStartIm, stepW, stepH, refFlat, PerturbData.MaxRefIter,
       PerturbData.SkipIter, PerturbData.SkipA.re, PerturbData.SkipA.im,
       PerturbData.SkipB.re, PerturbData.SkipB.im, PerturbData.SkipC.re,
@@ -4864,18 +5102,17 @@ begin
       baseStartIm := QDToDouble(Form1.moveY) - halfH * stepH;
     end;
 
-    gpuOK := OpenCLEngine.RenderJuliaGPU(gpuIdx, targetW, targetH,
-      maxIter, PerturbData.Active, useDEM, QDToDouble(Form1.jcx),
-      QDToDouble(Form1.jcy), baseStartRe, baseStartIm, stepW, stepH,
-      refFlat, PerturbData.MaxRefIter, PerturbData.SkipIter,
-      PerturbData.SkipA.re, PerturbData.SkipA.im, PerturbData.SkipB.re,
-      PerturbData.SkipB.im, PerturbData.SkipC.re, PerturbData.SkipC.im,
-      IterBuffer, SmoothIterBuffer, DEMFactorBuffer);
+    gpuOK := OpenCLEngine.RenderJuliaGPU(gpuIdx, Formula.ItemIndex,
+      targetW, targetH, maxIter, PerturbData.Active, useDEM,
+      QDToDouble(Form1.jcx), QDToDouble(Form1.jcy), baseStartRe,
+      baseStartIm, stepW, stepH, refFlat, PerturbData.MaxRefIter,
+      PerturbData.SkipIter, PerturbData.SkipA.re, PerturbData.SkipA.im,
+      PerturbData.SkipB.re, PerturbData.SkipB.im, PerturbData.SkipC.re,
+      PerturbData.SkipC.im, IterBuffer, SmoothIterBuffer, DEMFactorBuffer);
   end;
 
   if not gpuOK then Exit;
 
-  // CPU Glitch Repair Pass for any pixel flagged -1 in 256-bit TQDouble
   if PerturbData.Active then
   begin
     if RadioGroup1.ItemIndex = 0 then
@@ -4997,7 +5234,8 @@ begin
                 subCyQD := QDAdd(Form1.cymin,
                   QDMulDouble(QDDivDouble(QDSub(Form1.cymax, Form1.cymin), targetH),
                   y + (2 * k + 1) / 6.0));
-                subIter := CalcMandelbrotIterations(subCxQD, subCyQD, maxIter);
+                subIter := CalcMandelbrotIterations(subCxQD, subCyQD,
+                  maxIter, Formula.ItemIndex);
               end
               else
               begin
@@ -5010,7 +5248,7 @@ begin
                   QDMulDouble(QDDivDouble(QDDivDouble(QDFromDouble(4.0), zoomVal),
                   targetH), (y + (2 * k + 1) / 6.0) - targetH * 0.5));
                 subIter := CalcJuliaIterations(subCxQD, subCyQD,
-                  Form1.jcx, Form1.jcy, maxIter);
+                  Form1.jcx, Form1.jcy, maxIter, Formula.ItemIndex);
               end;
               curCol := LookupSmoothLUT(LUT, subIter, maxIter);
               Inc(sumR, curCol.R);
@@ -5032,7 +5270,6 @@ begin
   OnRenderThreadDone;
   Result := True;
 end;
-
 
 procedure TForm1.UpdateFormTitle;
 var
@@ -5163,6 +5400,7 @@ begin
 
       TimerSet := tsJulia;
       JP.CPU := Form1.CPU;
+      JP.FormulaType := Formula.ItemIndex;
       JP.SaveZoom := Form1.ASaveZoom;
       JP.jcx := Form1.jcx;
       JP.jcy := Form1.jcy;
@@ -5180,7 +5418,8 @@ begin
       JP.Fixmax := targetW;
       JP.Fiymax := targetH;
 
-      if (targetW > 0) and (Abs(4.0 / (QDToDouble(Form1.zoom) * targetW)) < 1e-12) then
+      if (Formula.ItemIndex = 0) and (targetW > 0) and
+        (Abs(4.0 / (QDToDouble(Form1.zoom) * targetW)) < 1e-12) then
         BuildJuliaPerturbationData(Form1.moveX, Form1.moveY, Form1.jcx,
           Form1.jcy, QDToDouble(Form1.zoom), JP.jmaxiterations, PerturbData)
       else
@@ -5202,6 +5441,7 @@ begin
 
       TimerSet := tsMandelbrot;
       MP.CPU := Form1.CPU;
+      MP.FormulaType := Formula.ItemIndex;
       MP.Fcxmax := Form1.cxmax;
       MP.Fcxmin := Form1.cxmin;
       MP.Fcymax := Form1.cymax;
@@ -5223,7 +5463,7 @@ begin
       else
         pixelW := 1.0;
 
-      if pixelW < 1e-13 then
+      if (Formula.ItemIndex = 0) and (pixelW < 1e-13) then
         BuildMandelbrotPerturbationData(Form1.cxmin, Form1.cxmax,
           Form1.cymin, Form1.cymax, MP.MaxIterations, PerturbData)
       else
@@ -5236,6 +5476,7 @@ begin
     end;
   end;
 end;
+
 
 
 procedure TForm1.BitBtn3Click(Sender: TObject);
@@ -5468,10 +5709,304 @@ begin
     Timer1.Enabled := False;
     CleanupThreads;
     FreeAndNil(OpenCLEngine);
+    FreeAndNil(MiniMapBitmap);
     FadingOut := True;
     AlphaBlend := True;
     AlphaBlendValue := 255;
     FadeTimer.Enabled := True;
+  end;
+end;
+
+procedure TForm1.BuildMiniMapBitmap;
+const
+  MINI_MAX_ITER = 120;
+var
+  w, h, x, y, iter, fType: integer;
+  cx, cy, zx, zy, zx2, zy2, ax, ay, cy2, dx, q, stepX, stepY: double;
+  LUT: TBGRPalette;
+  rowPtr: PBGR;
+  smoothVal: single;
+  insideCardioid: boolean;
+begin
+  if not Assigned(MiniMapPaintBox) then Exit;
+  w := MiniMapPaintBox.Width;
+  h := MiniMapPaintBox.Height;
+  if (w <= 0) or (h <= 0) then Exit;
+
+  FreeAndNil(MiniMapBitmap);
+  MiniMapBitmap := TBitmap.Create;
+  MiniMapBitmap.SetSize(w, h);
+  MiniMapBitmap.PixelFormat := pf24bit;
+
+  fType := Formula.ItemIndex;
+  LUT := BuildPaletteLUT(MINI_MAX_ITER, Form1.Pallette, PaletteTrackBar.Position,
+    (DensityTrackBar.Max + DensityTrackBar.Min - DensityTrackBar.Position) / 10.0);
+
+  stepX := 4.02 / w;
+  stepY := 4.02 / h;
+
+  MiniMapBitmap.BeginUpdate;
+  try
+    for y := 0 to h - 1 do
+    begin
+      cy := -2.01 + y * stepY;
+      cy2 := cy * cy;
+      rowPtr := PBGR(MiniMapBitmap.ScanLine[y]);
+
+      for x := 0 to w - 1 do
+      begin
+        cx := -2.01 + x * stepX;
+
+        insideCardioid := False;
+        if fType = 0 then
+        begin
+          dx := cx + 1.0;
+          if (dx * dx + cy2) < 0.0625 then
+            insideCardioid := True
+          else
+          begin
+            dx := cx - 0.25;
+            q := dx * dx + cy2;
+            if (q * (q + dx)) < (0.25 * cy2) then
+              insideCardioid := True;
+          end;
+        end;
+
+        if insideCardioid then
+          iter := MINI_MAX_ITER
+        else
+        begin
+          zx := 0.0;
+          zy := 0.0;
+          zx2 := 0.0;
+          zy2 := 0.0;
+          iter := 0;
+          while (iter < MINI_MAX_ITER) and ((zx2 + zy2) < 256.0) do
+          begin
+            case fType of
+              1: begin
+                ax := Abs(zx);
+                ay := Abs(zy);
+              end;
+              2: begin
+                ax := zx;
+                ay := -zy;
+              end;
+              else
+              begin
+                ax := zx;
+                ay := zy;
+              end;
+            end;
+            zy := 2.0 * ax * ay + cy;
+            zx := ax * ax - ay * ay + cx;
+            zx2 := zx * zx;
+            zy2 := zy * zy;
+            Inc(iter);
+          end;
+        end;
+
+        if iter < MINI_MAX_ITER then
+        begin
+          smoothVal := ComputeSmoothIter(iter, MINI_MAX_ITER, zx2 + zy2);
+          rowPtr[x] := LookupSmoothLUT(LUT, smoothVal, MINI_MAX_ITER);
+        end
+        else
+          rowPtr[x] := LookupSmoothLUT(LUT, MINI_MAX_ITER, MINI_MAX_ITER);
+      end;
+    end;
+  finally
+    MiniMapBitmap.EndUpdate;
+  end;
+
+  MiniMapLastPalette := Form1.Pallette;
+  MiniMapLastPhase := PaletteTrackBar.Position;
+  MiniMapLastDensity := DensityTrackBar.Position;
+  MiniMapLastFormula := fType;
+end;
+
+procedure TForm1.UpdateMiniMap;
+begin
+  if not Assigned(MiniMapPaintBox) then Exit;
+
+  if (not Assigned(MiniMapBitmap)) or (MiniMapBitmap.Width <>
+    MiniMapPaintBox.Width) or (MiniMapBitmap.Height <> MiniMapPaintBox.Height) or
+    (MiniMapLastPalette <> Form1.Pallette) or
+    (MiniMapLastPhase <> PaletteTrackBar.Position) or
+    (MiniMapLastDensity <> DensityTrackBar.Position) or
+    (MiniMapLastFormula <> Formula.ItemIndex) then
+    BuildMiniMapBitmap;
+
+  MiniMapPaintBox.BringToFront;
+  MiniMapPaintBox.Repaint;
+end;
+
+
+
+procedure TForm1.MiniMapPaintBoxPaint(Sender: TObject);
+var
+  w, h, px, py, xLeft, xRight, yTop, yBottom: integer;
+  targetRe, targetIm: double;
+begin
+  w := MiniMapPaintBox.Width;
+  h := MiniMapPaintBox.Height;
+  if (w <= 0) or (h <= 0) then Exit;
+
+  if Assigned(MiniMapBitmap) then
+    MiniMapPaintBox.Canvas.Draw(0, 0, MiniMapBitmap);
+
+  // 1px border frame
+  MiniMapPaintBox.Canvas.Pen.Style := psSolid;
+  MiniMapPaintBox.Canvas.Pen.Width := 1;
+  MiniMapPaintBox.Canvas.Pen.Color := clSilver;
+  MiniMapPaintBox.Canvas.Brush.Style := bsClear;
+  MiniMapPaintBox.Canvas.Rectangle(0, 0, w, h);
+
+  if RadioGroup1.ItemIndex = 0 then
+  begin
+    // Mandelbrot mode: yellow zoom box (when zoomed in) + green crosshair
+    xLeft := Round(((QDToDouble(cxminabs) + 2.01) / 4.02) * w);
+    xRight := Round(((QDToDouble(cxmaxabs) + 2.01) / 4.02) * w);
+    yTop := Round(((QDToDouble(cyminabs) + 2.01) / 4.02) * h);
+    yBottom := Round(((QDToDouble(cymaxabs) + 2.01) / 4.02) * h);
+
+    if ((xRight - xLeft) >= 4) and ((yBottom - yTop) >= 4) and
+      ((xRight - xLeft) < w - 2) then
+    begin
+      MiniMapPaintBox.Canvas.Pen.Color := clYellow;
+      MiniMapPaintBox.Canvas.Rectangle(xLeft, yTop, xRight, yBottom);
+    end;
+
+    targetRe := (QDToDouble(cxminabs) + QDToDouble(cxmaxabs)) * 0.5;
+    targetIm := (QDToDouble(cyminabs) + QDToDouble(cymaxabs)) * 0.5;
+    MiniMapPaintBox.Canvas.Pen.Color := clLime;
+  end
+  else
+  begin
+    // Julia mode: aqua crosshair showing where (jcx, jcy) lies on the Mandelbrot set
+    targetRe := QDToDouble(jcx);
+    targetIm := QDToDouble(jcy);
+    MiniMapPaintBox.Canvas.Pen.Color := clAqua;
+  end;
+
+  px := EnsureRange(Round(((targetRe + 2.01) / 4.02) * w), 0, w - 1);
+  py := EnsureRange(Round(((targetIm + 2.01) / 4.02) * h), 0, h - 1);
+
+  MiniMapPaintBox.Canvas.MoveTo(Max(0, px - 8), py);
+  MiniMapPaintBox.Canvas.LineTo(Min(w - 1, px + 8), py);
+  MiniMapPaintBox.Canvas.MoveTo(px, Max(0, py - 8));
+  MiniMapPaintBox.Canvas.LineTo(px, Min(h - 1, py + 8));
+end;
+
+procedure TForm1.MiniMapPaintBoxMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: integer);
+begin
+  if Button = mbLeft then
+  begin
+    MiniMapDragging := True;
+    MiniMapMoved := False;
+    MiniMapDragStartX := X;
+    MiniMapDragStartY := Y;
+    MiniMapPaintBox.BringToFront;
+  end;
+end;
+
+procedure TForm1.MiniMapPaintBoxMouseMove(Sender: TObject; Shift: TShiftState;
+  X, Y: integer);
+var
+  newLeft, newTop, maxLeft, maxTop: integer;
+begin
+  if MiniMapDragging and (ssLeft in Shift) then
+  begin
+    if (Abs(X - MiniMapDragStartX) > 3) or (Abs(Y - MiniMapDragStartY) > 3) then
+      MiniMapMoved := True;
+
+    if MiniMapMoved then
+    begin
+      newLeft := MiniMapPaintBox.Left + (X - MiniMapDragStartX);
+      newTop := MiniMapPaintBox.Top + (Y - MiniMapDragStartY);
+
+      maxLeft := Max(0, ScrollBox1.ClientWidth - MiniMapPaintBox.Width);
+      maxTop := Max(0, ScrollBox1.ClientHeight - MiniMapPaintBox.Height);
+
+      MiniMapPaintBox.Left := EnsureRange(newLeft, 0, maxLeft);
+      MiniMapPaintBox.Top := EnsureRange(newTop, 0, maxTop);
+    end;
+  end;
+end;
+
+procedure TForm1.MiniMapPaintBoxMouseUp(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: integer);
+var
+  w, h: integer;
+  clickRe, clickIm, halfSpanX, halfSpanY: double;
+  centerXQD, centerYQD, halfXQD, halfYQD: TQDouble;
+  wasDragged: boolean;
+begin
+  wasDragged := MiniMapMoved;
+  MiniMapDragging := False;
+  MiniMapMoved := False;
+
+  if wasDragged then Exit; // Dragged to reposition, not clicked to jump
+  if saving or (not ThreadsDone) then Exit;
+
+  w := MiniMapPaintBox.Width;
+  h := MiniMapPaintBox.Height;
+  if (w <= 0) or (h <= 0) then Exit;
+
+  clickRe := -2.01 + (EnsureRange(X, 0, w - 1) / w) * 4.02;
+  clickIm := -2.01 + (EnsureRange(Y, 0, h - 1) / h) * 4.02;
+
+  if Button = mbLeft then
+  begin
+    if RadioGroup1.ItemIndex = 0 then
+    begin
+      halfSpanX := Abs(QDToDouble(QDSub(cxmaxabs, cxminabs))) * 0.5;
+      halfSpanY := Abs(QDToDouble(QDSub(cymaxabs, cyminabs))) * 0.5;
+      if halfSpanX <= 0.0 then halfSpanX := 2.01;
+      if halfSpanY <= 0.0 then halfSpanY := 2.01;
+
+      centerXQD := QDFromDouble(clickRe);
+      centerYQD := QDFromDouble(clickIm);
+      halfXQD := QDFromDouble(halfSpanX);
+      halfYQD := QDFromDouble(halfSpanY);
+
+      cxminabs := QDSub(centerXQD, halfXQD);
+      cxmaxabs := QDAdd(centerXQD, halfXQD);
+      cyminabs := QDSub(centerYQD, halfYQD);
+      cymaxabs := QDAdd(centerYQD, halfYQD);
+      cxmin := cxminabs;
+      cxmax := cxmaxabs;
+      cymin := cyminabs;
+      cymax := cymaxabs;
+    end
+    else
+    begin
+      jcx := QDFromDouble(clickRe);
+      jcy := QDFromDouble(clickIm);
+      JuliaSync := True;
+    end;
+
+    UpdateInfo();
+    PushZoomHistory;
+    BitBtn2Click(nil);
+  end
+  else if Button = mbRight then
+  begin
+    jcx := QDFromDouble(clickRe);
+    jcy := QDFromDouble(clickIm);
+    zoom := QDFromDouble(1.0);
+    moveX := QDFromDouble(0.0);
+    moveY := QDFromDouble(0.0);
+    JuliaSync := True;
+    RadioGroup1.ItemIndex := 1;
+    MandelbrotImage.Hide;
+    JuliaImage.Show;
+    ixmax := JuliaImage.Width;
+    iymax := JuliaImage.Height;
+    UpdateInfo();
+    PushZoomHistory;
+    BitBtn2Click(nil);
   end;
 end;
 
