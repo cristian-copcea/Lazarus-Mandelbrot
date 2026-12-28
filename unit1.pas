@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, Buttons,
-  StdCtrls, ComCtrls, LCLIntf, LCLType, ActnList, Menus, Math, Types, IniFiles, unit2
+  StdCtrls, ComCtrls, LCLIntf, LCLType, ActnList, Menus, Math, Types,
+  IniFiles, Clipbrd, unit2, uOpenCLFractal
   {$IFDEF UNIX}, initc, ctypes {$ENDIF};
 
 type
@@ -169,6 +170,7 @@ type
     BitBtn2: TBitBtn;
     BitBtn3: TBitBtn;
     BookmarkOpenDialog: TOpenDialog;
+    EngineSelection: TComboBox;
     PresetComboBox: TComboBox;
     FilamentColorBtn: TPanel;
     Label5: TLabel;
@@ -238,13 +240,14 @@ type
     Shape1: TShape;
     LoadBookmarkBtn: TSpeedButton;
     SpeedButton2: TSpeedButton;
+    SaveBookmarkBtn: TSpeedButton;
     SpeedButton3: TSpeedButton;
     SpeedButton4: TSpeedButton;
-    SaveBookmarkBtn: TSpeedButton;
     Timer1: TTimer;
     PaletteTrackBar: TTrackBar;
     DensityTrackBar: TTrackBar;
     UpDown1: TUpDown;
+
     procedure BitBtn2Click(Sender: TObject);
     procedure BitBtn3Click(Sender: TObject);
     procedure DEMCheckBoxChange(Sender: TObject);
@@ -282,7 +285,10 @@ type
     procedure UndoZoom(Sender: TObject);
     procedure UpDown1ChangingEx(Sender: TObject; var AllowChange: boolean;
       NewValue: smallint; Direction: TUpDownDirection);
+    procedure CoordLabelMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: integer);
     procedure FilamentColorBtnClick(Sender: TObject);
+    procedure EngineSelectionChange(Sender: TObject);
   private
     CPU: integer;
     SysTotalRAMBytes: uint64;
@@ -341,6 +347,9 @@ type
     RowPointers: array of PBGR;
     PerturbData: TPerturbData;
 
+    OpenCLEngine: TOpenCLFractalEngine;
+    function TryRenderOnGPU(targetW, targetH: int64): boolean;
+    procedure UpdateHistoryButtons;
     procedure DetectSystemCapabilities;
     function GetMaxSafePixels(IsPNG: boolean): int64;
     procedure UpdateInfo();
@@ -359,6 +368,8 @@ type
     procedure FadeTimerTimer(Sender: TObject);
     procedure UpdateFilamentColorSwatch;
     procedure ApplyDEMOverlayToBitmap(Bmp: TBitmap);
+    procedure UpdateFormTitle;
+    function ExceedsSelectedGPUZoomLimit(const nextStepW, nextStepH: double): boolean;
   public
   end;
 
@@ -441,12 +452,6 @@ begin
   Result := a.x0 + a.x1 + a.x2 + a.x3;
 end;
 
-function QDToFullString(const a: TQDouble): string;
-begin
-  Result := FloatToStrF(a.x0, ffNumber, 2, 16) + ' (x1=' +
-    FloatToStrF(a.x1, ffExponent, 3, 2) + ', x2=' +
-    FloatToStrF(a.x2, ffExponent, 3, 2) + ')';
-end;
 
 procedure QDRenorm(var c0, c1, c2, c3, c4: double); inline;
 var
@@ -676,32 +681,186 @@ begin
     Result := QDAdd(minVal, QDDivDouble(QDMulDouble(QDSub(maxVal, minVal), pixel),
       totalPixels));
 end;
-procedure SaveQDToIni(Ini: TIniFile; const Section, KeyPrefix: string; const Val: TQDouble);
+
+function QDToFullString(const a: TQDouble): string;
+var
+  r, scaled: TQDouble;
+  isNeg: boolean;
+  exp10, digit, i, maxDigits: integer;
+  d: double;
+  digits: string;
+begin
+  d := QDToDouble(a);
+  if d = 0.0 then
+    Exit('0.0000000000000000000000000000000000000000000000000000000000000000');
+
+  isNeg := (d < 0.0);
+  if isNeg then
+    r := QDNeg(a)
+  else
+    r := a;
+
+  exp10 := Floor(Log10(QDToDouble(r)));
+  if exp10 > 0 then
+    r := QDMulDouble(r, Power(10.0, -exp10))
+  else if exp10 < 0 then
+    r := QDMulDouble(r, Power(10.0, -exp10));
+
+  // Normalize so 1.0 <= r < 10.0
+  while QDToDouble(r) >= 10.0 do
+  begin
+    r := QDMulDouble(r, 0.1);
+    Inc(exp10);
+  end;
+  while (QDToDouble(r) > 0.0) and (QDToDouble(r) < 1.0) do
+  begin
+    r := QDMulDouble(r, 10.0);
+    Dec(exp10);
+  end;
+
+  maxDigits := 64;
+  digits := '';
+  for i := 1 to maxDigits do
+  begin
+    digit := Trunc(QDToDouble(r));
+    if digit < 0 then digit := 0
+    else if digit > 9 then digit := 9;
+    digits := digits + Chr(Ord('0') + digit);
+    r := QDSub(r, QDFromDouble(digit));
+    if QDToDouble(r) <= 0.0 then
+    begin
+      digits := digits + StringOfChar('0', maxDigits - i);
+      Break;
+    end;
+    r := QDMulDouble(r, 10.0);
+  end;
+
+  if isNeg then
+    Result := '-'
+  else
+    Result := '';
+
+  // Format as standard decimal if |exp10| < 12, otherwise scientific notation
+  if (exp10 >= 0) and (exp10 < 12) then
+    Result := Result + Copy(digits, 1, exp10 + 1) + '.' +
+      Copy(digits, exp10 + 2, maxDigits - exp10 - 1)
+  else if (exp10 < 0) and (exp10 > -12) then
+    Result := Result + '0.' + StringOfChar('0', -exp10 - 1) + digits
+  else
+    Result := Result + digits[1] + '.' + Copy(digits, 2, maxDigits - 1) +
+      'e' + IntToStr(exp10);
+
+  Result := Result + LineEnding + '(Right-click to copy all coordinates)';
+end;
+function QDToPlainDecimal(const a: TQDouble; Decimals: integer = 6): string;
+var
+  r: TQDouble;
+  isNeg: boolean;
+  exp10, digit, i, sigDigits, totalNeeded, intLen: integer;
+  d: double;
+  digits: string;
+begin
+  d := QDToDouble(a);
+  if d = 0.0 then
+    Exit('0.' + StringOfChar('0', Max(1, Decimals)));
+
+  isNeg := (d < 0.0);
+  if isNeg then
+    r := QDNeg(a)
+  else
+    r := a;
+
+  exp10 := Floor(Log10(QDToDouble(r)));
+  if exp10 <> 0 then
+    r := QDMulDouble(r, Power(10.0, -exp10));
+
+  while QDToDouble(r) >= 10.0 do
+  begin
+    r := QDMulDouble(r, 0.1);
+    Inc(exp10);
+  end;
+  while (QDToDouble(r) > 0.0) and (QDToDouble(r) < 1.0) do
+  begin
+    r := QDMulDouble(r, 10.0);
+    Dec(exp10);
+  end;
+
+  if exp10 >= 0 then
+    intLen := exp10 + 1
+  else
+    intLen := 1;
+
+  totalNeeded := intLen + Max(1, Decimals);
+  sigDigits := Min(64, totalNeeded);
+
+  digits := '';
+  for i := 1 to sigDigits do
+  begin
+    digit := Trunc(QDToDouble(r));
+    if digit < 0 then digit := 0
+    else if digit > 9 then digit := 9;
+    digits := digits + Chr(Ord('0') + digit);
+    r := QDSub(r, QDFromDouble(digit));
+    if QDToDouble(r) <= 0.0 then
+    begin
+      digits := digits + StringOfChar('0', sigDigits - i);
+      Break;
+    end;
+    r := QDMulDouble(r, 10.0);
+  end;
+
+  if Length(digits) < totalNeeded then
+    digits := digits + StringOfChar('0', totalNeeded - Length(digits));
+
+  if isNeg then
+    Result := '-'
+  else
+    Result := '';
+
+  if exp10 >= 0 then
+    Result := Result + Copy(digits, 1, exp10 + 1) + '.' +
+      Copy(digits, exp10 + 2, Max(1, Decimals))
+  else
+    Result := Result + '0.' + StringOfChar('0', -exp10 - 1) +
+      Copy(digits, 1, Max(1, Decimals));
+end;
+
+procedure SaveQDToIni(Ini: TIniFile; const Section, KeyPrefix: string;
+  const Val: TQDouble);
 var
   FS: TFormatSettings;
 begin
   FS := DefaultFormatSettings;
   FS.DecimalSeparator := '.';
-  Ini.WriteString(Section, KeyPrefix + '_x0', FloatToStrF(Val.x0, ffExponent, 17, 2, FS));
-  Ini.WriteString(Section, KeyPrefix + '_x1', FloatToStrF(Val.x1, ffExponent, 17, 2, FS));
-  Ini.WriteString(Section, KeyPrefix + '_x2', FloatToStrF(Val.x2, ffExponent, 17, 2, FS));
-  Ini.WriteString(Section, KeyPrefix + '_x3', FloatToStrF(Val.x3, ffExponent, 17, 2, FS));
+  Ini.WriteString(Section, KeyPrefix + '_x0', FloatToStrF(Val.x0,
+    ffExponent, 17, 2, FS));
+  Ini.WriteString(Section, KeyPrefix + '_x1', FloatToStrF(Val.x1,
+    ffExponent, 17, 2, FS));
+  Ini.WriteString(Section, KeyPrefix + '_x2', FloatToStrF(Val.x2,
+    ffExponent, 17, 2, FS));
+  Ini.WriteString(Section, KeyPrefix + '_x3', FloatToStrF(Val.x3,
+    ffExponent, 17, 2, FS));
 end;
 
-function LoadQDFromIni(Ini: TIniFile; const Section, KeyPrefix: string; const DefaultVal: TQDouble): TQDouble;
+function LoadQDFromIni(Ini: TIniFile; const Section, KeyPrefix: string;
+  const DefaultVal: TQDouble): TQDouble;
 var
   FS: TFormatSettings;
 begin
   FS := DefaultFormatSettings;
   FS.DecimalSeparator := '.';
-  Result.x0 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x0', ''), DefaultVal.x0, FS);
-  Result.x1 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x1', ''), DefaultVal.x1, FS);
-  Result.x2 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x2', ''), DefaultVal.x2, FS);
-  Result.x3 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x3', ''), DefaultVal.x3, FS);
+  Result.x0 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x0', ''),
+    DefaultVal.x0, FS);
+  Result.x1 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x1', ''),
+    DefaultVal.x1, FS);
+  Result.x2 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x2', ''),
+    DefaultVal.x2, FS);
+  Result.x3 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x3', ''),
+    DefaultVal.x3, FS);
 end;
 
 
-function QDFromHighLow(hi, lo: Double): TQDouble; inline;
+function QDFromHighLow(hi, lo: double): TQDouble; inline;
 begin
   Result := QDAdd(QDFromDouble(hi), QDFromDouble(lo));
 end;
@@ -914,21 +1073,63 @@ procedure BuildMandelbrotPerturbationData(const cxmin, cxmax, cymin, cymax: TQDo
   MaxIter: integer; out PData: TPerturbData);
 var
   zxQD, zyQD, zx2QD, zy2QD: TQDouble;
+  candXQD, candYQD, bestXQD, bestYQD, spanXQD, spanYQD: TQDouble;
   zCur, twoZ, A, B, C, nextA, nextB, nextC, A2, AB: TComplexD;
   halfW, halfH, maxDeltaR, maxDeltaR2, maxDeltaR3: double;
   magA, magC: double;
-  n: integer;
+  n, gx, gy, candIter, bestIter: integer;
   seriesValid: boolean;
 begin
   PData.Active := True;
-  PData.RefC_Re := QDDivDouble(QDAdd(cxmin, cxmax), 2.0);
-  PData.RefC_Im := QDDivDouble(QDAdd(cymin, cymax), 2.0);
+  spanXQD := QDSub(cxmax, cxmin);
+  spanYQD := QDSub(cymax, cymin);
 
-  halfW := Abs(QDToDouble(QDSub(cxmax, cxmin))) * 0.5;
-  halfH := Abs(QDToDouble(QDSub(cymax, cymin))) * 0.5;
+  // Sample a 5x5 grid across the viewport to find the longest-surviving reference orbit
+  bestXQD := QDDivDouble(QDAdd(cxmin, cxmax), 2.0);
+  bestYQD := QDDivDouble(QDAdd(cymin, cymax), 2.0);
+  bestIter := -1;
+
+  for gy := 1 to 5 do
+  begin
+    for gx := 1 to 5 do
+    begin
+      candXQD := QDAdd(cxmin, QDMulDouble(QDDivDouble(spanXQD, 6.0), gx));
+      candYQD := QDAdd(cymin, QDMulDouble(QDDivDouble(spanYQD, 6.0), gy));
+      zxQD := QDFromDouble(0.0);
+      zyQD := QDFromDouble(0.0);
+      zx2QD := QDFromDouble(0.0);
+      zy2QD := QDFromDouble(0.0);
+      candIter := 0;
+
+      while (candIter < MaxIter) and ((zx2QD.x0 + zy2QD.x0) < 256.0) do
+      begin
+        zyQD := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), candYQD);
+        zxQD := QDAdd(QDSub(zx2QD, zy2QD), candXQD);
+        zx2QD := QDSqr(zxQD);
+        zy2QD := QDSqr(zyQD);
+        Inc(candIter);
+      end;
+
+      if candIter > bestIter then
+      begin
+        bestIter := candIter;
+        bestXQD := candXQD;
+        bestYQD := candYQD;
+      end;
+      if bestIter >= MaxIter then Break;
+    end;
+    if bestIter >= MaxIter then Break;
+  end;
+
+  PData.RefC_Re := bestXQD;
+  PData.RefC_Im := bestYQD;
+
+  halfW := Abs(QDToDouble(spanXQD));
+  halfH := Abs(QDToDouble(spanYQD));
   maxDeltaR := Sqrt(halfW * halfW + halfH * halfH);
   maxDeltaR2 := maxDeltaR * maxDeltaR;
   maxDeltaR3 := maxDeltaR2 * maxDeltaR;
+
 
   SetLength(PData.RefOrbit, MaxIter + 1);
   SetLength(PData.RefMag2, MaxIter + 1);
@@ -1736,6 +1937,7 @@ begin
   ax2 := ax1 + Round(signX * absDx);
   ay2 := ay1 + Round(signY * absDy);
 end;
+
 procedure TForm1.PresetComboBoxChange(Sender: TObject);
 var
   cxCenter, cyCenter, halfSpan: TQDouble;
@@ -1744,126 +1946,126 @@ begin
 
   case PresetComboBox.ItemIndex of
     1: // Mandelbrot: Full Overview (1x)
-      begin
-        RadioGroup1.ItemIndex := 0;
-        JuliaSync := False;
-        Edit1.Text := '250';
-        UpdateDefaultParameters();
-      end;
+    begin
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '250';
+      UpdateDefaultParameters();
+    end;
     2: // Mandelbrot: Seahorse Valley
-      begin
-        RadioGroup1.ItemIndex := 0;
-        JuliaSync := False;
-        Edit1.Text := '1200';
-        cxCenter := QDFromDouble(-0.743643887037151);
-        cyCenter := QDFromDouble(0.131825904205330);
-        halfSpan := QDFromDouble(0.00015);
-        cxminabs := QDSub(cxCenter, halfSpan);
-        cxmaxabs := QDAdd(cxCenter, halfSpan);
-        cyminabs := QDSub(cyCenter, halfSpan);
-        cymaxabs := QDAdd(cyCenter, halfSpan);
-        MZoom := 2.01 / 0.00015;
-      end;
+    begin
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '1200';
+      cxCenter := QDFromDouble(-0.743643887037151);
+      cyCenter := QDFromDouble(0.131825904205330);
+      halfSpan := QDFromDouble(0.00015);
+      cxminabs := QDSub(cxCenter, halfSpan);
+      cxmaxabs := QDAdd(cxCenter, halfSpan);
+      cyminabs := QDSub(cyCenter, halfSpan);
+      cymaxabs := QDAdd(cyCenter, halfSpan);
+      MZoom := 2.01 / 0.00015;
+    end;
     3: // Mandelbrot: Elephant Valley
-      begin
-        RadioGroup1.ItemIndex := 0;
-        JuliaSync := False;
-        Edit1.Text := '1500';
-        cxCenter := QDFromDouble(0.281717921930775);
-        cyCenter := QDFromDouble(0.5771052841488505);
-        halfSpan := QDFromDouble(0.00012);
-        cxminabs := QDSub(cxCenter, halfSpan);
-        cxmaxabs := QDAdd(cxCenter, halfSpan);
-        cyminabs := QDSub(cyCenter, halfSpan);
-        cymaxabs := QDAdd(cyCenter, halfSpan);
-        MZoom := 2.01 / 0.00012;
-      end;
+    begin
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '1500';
+      cxCenter := QDFromDouble(0.281717921930775);
+      cyCenter := QDFromDouble(0.5771052841488505);
+      halfSpan := QDFromDouble(0.00012);
+      cxminabs := QDSub(cxCenter, halfSpan);
+      cxmaxabs := QDAdd(cxCenter, halfSpan);
+      cyminabs := QDSub(cyCenter, halfSpan);
+      cymaxabs := QDAdd(cyCenter, halfSpan);
+      MZoom := 2.01 / 0.00012;
+    end;
     4: // Mandelbrot: Double Spiral
-      begin
-        RadioGroup1.ItemIndex := 0;
-        JuliaSync := False;
-        Edit1.Text := '2500';
-        cxCenter := QDFromDouble(-0.7436438870371587);
-        cyCenter := QDFromDouble(0.1318259042053119);
-        halfSpan := QDFromDouble(1.5e-8);
-        cxminabs := QDSub(cxCenter, halfSpan);
-        cxmaxabs := QDAdd(cxCenter, halfSpan);
-        cyminabs := QDSub(cyCenter, halfSpan);
-        cymaxabs := QDAdd(cyCenter, halfSpan);
-        MZoom := 2.01 / 1.5e-8;
-      end;
+    begin
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '2500';
+      cxCenter := QDFromDouble(-0.7436438870371587);
+      cyCenter := QDFromDouble(0.1318259042053119);
+      halfSpan := QDFromDouble(1.5e-8);
+      cxminabs := QDSub(cxCenter, halfSpan);
+      cxmaxabs := QDAdd(cxCenter, halfSpan);
+      cyminabs := QDSub(cyCenter, halfSpan);
+      cymaxabs := QDAdd(cyCenter, halfSpan);
+      MZoom := 2.01 / 1.5e-8;
+    end;
     5: // Mandelbrot: Scepter Valley (Triple Spiral)
-      begin
-        RadioGroup1.ItemIndex := 0;
-        JuliaSync := False;
-        Edit1.Text := '1500';
-        cxCenter := QDFromDouble(-1.25066);
-        cyCenter := QDFromDouble(0.02012);
-        halfSpan := QDFromDouble(1.5e-6);
-        cxminabs := QDSub(cxCenter, halfSpan);
-        cxmaxabs := QDAdd(cxCenter, halfSpan);
-        cyminabs := QDSub(cyCenter, halfSpan);
-        cymaxabs := QDAdd(cyCenter, halfSpan);
-        MZoom := 2.01 / 1.5e-6;
-      end;
+    begin
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '1500';
+      cxCenter := QDFromDouble(-1.25066);
+      cyCenter := QDFromDouble(0.02012);
+      halfSpan := QDFromDouble(1.5e-6);
+      cxminabs := QDSub(cxCenter, halfSpan);
+      cxmaxabs := QDAdd(cxCenter, halfSpan);
+      cyminabs := QDSub(cyCenter, halfSpan);
+      cymaxabs := QDAdd(cyCenter, halfSpan);
+      MZoom := 2.01 / 1.5e-6;
+    end;
     6: // Mandelbrot: Antenna Mini-Mandelbrot
-      begin
-        RadioGroup1.ItemIndex := 0;
-        JuliaSync := False;
-        Edit1.Text := '1200';
-        cxCenter := QDFromDouble(-1.768778833);
-        cyCenter := QDFromDouble(0.001738996);
-        halfSpan := QDFromDouble(1.0e-5);
-        cxminabs := QDSub(cxCenter, halfSpan);
-        cxmaxabs := QDAdd(cxCenter, halfSpan);
-        cyminabs := QDSub(cyCenter, halfSpan);
-        cymaxabs := QDAdd(cyCenter, halfSpan);
-        MZoom := 2.01 / 1.0e-5;
-      end;
+    begin
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '1200';
+      cxCenter := QDFromDouble(-1.768778833);
+      cyCenter := QDFromDouble(0.001738996);
+      halfSpan := QDFromDouble(1.0e-5);
+      cxminabs := QDSub(cxCenter, halfSpan);
+      cxmaxabs := QDAdd(cxCenter, halfSpan);
+      cyminabs := QDSub(cyCenter, halfSpan);
+      cymaxabs := QDAdd(cyCenter, halfSpan);
+      MZoom := 2.01 / 1.0e-5;
+    end;
     7: // Julia: Dendrite Filaments (try with DEMCheckBox enabled!)
-      begin
-        RadioGroup1.ItemIndex := 1;
-        JuliaSync := False;
-        Edit1.Text := '800';
-        jcx := QDFromDouble(0.0);
-        jcy := QDFromDouble(1.0);
-        zoom := QDFromDouble(1.0);
-        moveX := QDFromDouble(0.0);
-        moveY := QDFromDouble(0.0);
-      end;
+    begin
+      RadioGroup1.ItemIndex := 1;
+      JuliaSync := False;
+      Edit1.Text := '800';
+      jcx := QDFromDouble(0.0);
+      jcy := QDFromDouble(1.0);
+      zoom := QDFromDouble(1.0);
+      moveX := QDFromDouble(0.0);
+      moveY := QDFromDouble(0.0);
+    end;
     8: // Julia: Golden Dragon Spiral
-      begin
-        RadioGroup1.ItemIndex := 1;
-        JuliaSync := False;
-        Edit1.Text := '1500';
-        jcx := QDFromDouble(-0.8);
-        jcy := QDFromDouble(0.156);
-        zoom := QDFromDouble(1.8);
-        moveX := QDFromDouble(0.0);
-        moveY := QDFromDouble(0.0);
-      end;
+    begin
+      RadioGroup1.ItemIndex := 1;
+      JuliaSync := False;
+      Edit1.Text := '1500';
+      jcx := QDFromDouble(-0.8);
+      jcy := QDFromDouble(0.156);
+      zoom := QDFromDouble(1.8);
+      moveX := QDFromDouble(0.0);
+      moveY := QDFromDouble(0.0);
+    end;
     9: // Julia: Douady's Rabbit
-      begin
-        RadioGroup1.ItemIndex := 1;
-        JuliaSync := False;
-        Edit1.Text := '800';
-        jcx := QDFromDouble(-0.1225611669);
-        jcy := QDFromDouble(0.7448617666);
-        zoom := QDFromDouble(1.0);
-        moveX := QDFromDouble(0.0);
-        moveY := QDFromDouble(0.0);
-      end;
+    begin
+      RadioGroup1.ItemIndex := 1;
+      JuliaSync := False;
+      Edit1.Text := '800';
+      jcx := QDFromDouble(-0.1225611669);
+      jcy := QDFromDouble(0.7448617666);
+      zoom := QDFromDouble(1.0);
+      moveX := QDFromDouble(0.0);
+      moveY := QDFromDouble(0.0);
+    end;
     10: // Julia: Siegel Disk Spiral
-      begin
-        RadioGroup1.ItemIndex := 1;
-        JuliaSync := False;
-        Edit1.Text := '1200';
-        jcx := QDFromDouble(-0.3905408702);
-        jcy := QDFromDouble(-0.5867879073);
-        zoom := QDFromDouble(1.2);
-        moveX := QDFromDouble(0.0);
-        moveY := QDFromDouble(0.0);
-      end;
+    begin
+      RadioGroup1.ItemIndex := 1;
+      JuliaSync := False;
+      Edit1.Text := '1200';
+      jcx := QDFromDouble(-0.3905408702);
+      jcy := QDFromDouble(-0.5867879073);
+      zoom := QDFromDouble(1.2);
+      moveX := QDFromDouble(0.0);
+      moveY := QDFromDouble(0.0);
+    end;
   end;
 
 
@@ -1900,9 +2102,11 @@ begin
   if not ThreadsDone then Exit;
 
   if RadioGroup1.ItemIndex = 0 then
-    BookmarkSaveDialog.FileName := 'Mandelbrot_Zoom_' + FloatToStrF(MZoom, ffExponent, 2, 2) + '.fbm'
+    BookmarkSaveDialog.FileName :=
+      'Mandelbrot_Zoom_' + FloatToStrF(MZoom, ffExponent, 2, 2) + '.fbm'
   else
-    BookmarkSaveDialog.FileName := 'Julia_Zoom_' + FloatToStrF(QDToDouble(zoom), ffExponent, 2, 2) + '.fbm';
+    BookmarkSaveDialog.FileName :=
+      'Julia_Zoom_' + FloatToStrF(QDToDouble(zoom), ffExponent, 2, 2) + '.fbm';
 
   if BookmarkSaveDialog.Execute then
   begin
@@ -1940,7 +2144,8 @@ begin
       Ini.Free;
     end;
 
-    MessageBox(0, PChar('Bookmark saved to ' + BookmarkSaveDialog.FileName), PChar('Bookmark Saved'), MB_ICONINFORMATION);
+    MessageBox(0, PChar('Bookmark saved to ' + BookmarkSaveDialog.FileName),
+      PChar('Bookmark Saved'), MB_ICONINFORMATION);
   end;
 end;
 
@@ -1948,7 +2153,7 @@ procedure TForm1.LoadBookmarkBtnClick(Sender: TObject);
 var
   Ini: TIniFile;
   FS: TFormatSettings;
-  fType: Integer;
+  fType: integer;
 begin
   if not ThreadsDone then Exit;
 
@@ -1961,14 +2166,15 @@ begin
       Edit1.Text := IntToStr(Ini.ReadInteger('General', 'MaxIterations', 200));
       RadioGroup2.ItemIndex := Ini.ReadInteger('General', 'Palette', 0);
       PaletteTrackBar.Position := Ini.ReadInteger('General', 'PhaseOffset', 0);
-      DensityTrackBar.Position := Ini.ReadInteger('General', 'DensityPos', DensityTrackBar.Position);
+      DensityTrackBar.Position :=
+        Ini.ReadInteger('General', 'DensityPos', DensityTrackBar.Position);
       SmoothColorCheckBox.Checked := Ini.ReadBool('General', 'SmoothColor', True);
       MSSAACheckBox.Checked := Ini.ReadBool('General', 'MandelSSAA', False);
       JSSAACheckBox1.Checked := Ini.ReadBool('General', 'JuliaSSAA', False);
       DEMCheckBox.Checked := Ini.ReadBool('General', 'DEM', False);
-      FilamentColor.R := Byte(Ini.ReadInteger('General', 'FilamentR', 255));
-      FilamentColor.G := Byte(Ini.ReadInteger('General', 'FilamentG', 20));
-      FilamentColor.B := Byte(Ini.ReadInteger('General', 'FilamentB', 30));
+      FilamentColor.R := byte(Ini.ReadInteger('General', 'FilamentR', 255));
+      FilamentColor.G := byte(Ini.ReadInteger('General', 'FilamentG', 20));
+      FilamentColor.B := byte(Ini.ReadInteger('General', 'FilamentB', 30));
       UpdateFilamentColorSwatch;
 
       // Restore 256-bit Mandelbrot coordinates
@@ -2364,10 +2570,9 @@ begin
             iteration := Form1.IterBuffer[rowOffset + localix];
             isEdge := (Abs(iteration - Form1.IterBuffer[rowOffset + localix - 1]) >=
               2) or (Abs(iteration - Form1.IterBuffer[rowOffset +
-              localix + 1]) >=
-              2) or (Abs(iteration - Form1.IterBuffer[rowOffset -
-              Self.Fixmax + localix]) >= 2) or
-              (Abs(iteration - Form1.IterBuffer[rowOffset +
+              localix + 1]) >= 2) or
+              (Abs(iteration - Form1.IterBuffer[rowOffset - Self.Fixmax + localix]) >=
+              2) or (Abs(iteration - Form1.IterBuffer[rowOffset +
               Self.Fixmax + localix]) >= 2);
           end;
 
@@ -2421,7 +2626,8 @@ begin
                   begin
                     smoothVal := ComputeSmoothIter(iteration, maxiteration, zx2 + zy2);
                     if Self.DEM then
-                      shade := ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
+                      shade :=
+                        ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
                   end;
                 end;
               end;
@@ -2505,10 +2711,9 @@ begin
             iteration := Form1.IterBuffer[rowOffset + localix];
             isEdge := (Abs(iteration - Form1.IterBuffer[rowOffset + localix - 1]) >=
               2) or (Abs(iteration - Form1.IterBuffer[rowOffset +
-              localix + 1]) >=
-              2) or (Abs(iteration - Form1.IterBuffer[rowOffset -
-              Self.Fixmax + localix]) >= 2) or
-              (Abs(iteration - Form1.IterBuffer[rowOffset +
+              localix + 1]) >= 2) or
+              (Abs(iteration - Form1.IterBuffer[rowOffset - Self.Fixmax + localix]) >=
+              2) or (Abs(iteration - Form1.IterBuffer[rowOffset +
               Self.Fixmax + localix]) >= 2);
           end;
 
@@ -3114,8 +3319,8 @@ begin
     end;
 
     Form1.StopTime := now;
-    EnableAllControls;
     ThreadsDone := True;
+    EnableAllControls;
   end;
 end;
 
@@ -3205,6 +3410,54 @@ begin
   end;
 end;
 
+procedure TForm1.UpdateHistoryButtons;
+begin
+  SpeedButton3.Enabled := ThreadsDone and (ZoomHistoryIndex > 0);
+  SpeedButton4.Enabled := ThreadsDone and (ZoomHistoryIndex < High(ZoomHistory));
+end;
+
+function StripHintFooter(const S: string): string;
+var
+  p: SizeInt;
+begin
+  Result := S;
+  p := Pos(LineEnding + '(Right-click', Result);
+  if p > 0 then
+    Delete(Result, p, Length(Result) - p + 1);
+end;
+
+
+procedure TForm1.CoordLabelMouseUp(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: integer);
+begin
+  if (Button = mbRight) and (Sender is TControl) then
+  begin
+    if (Sender = JcxLabel) or (Sender = JcyLabel) or
+       (Sender = JPanXLabel) or (Sender = JPanYLabel) or
+       (Sender = JZoomLabel) then
+    begin
+      Clipboard.AsText :=
+        'Julia Set Coordinates:' + LineEnding +
+        StripHintFooter(JcxLabel.Hint) + LineEnding +
+        StripHintFooter(JcyLabel.Hint) + LineEnding +
+        StripHintFooter(JPanXLabel.Hint) + LineEnding +
+        StripHintFooter(JPanYLabel.Hint) + LineEnding +
+        'Zoom=' + QDToPlainDecimal(zoom, 6);
+    end
+    else
+    begin
+      Clipboard.AsText :=
+        'Mandelbrot Set Coordinates:' + LineEnding +
+        StripHintFooter(Mcx1minLabel.Hint) + LineEnding +
+        StripHintFooter(Mcx2minLabel.Hint) + LineEnding +
+        StripHintFooter(Mcy1minLabel.Hint) + LineEnding +
+        StripHintFooter(Mcy2minLabel.Hint) + LineEnding +
+        'Zoom=' + QDToPlainDecimal(QDFromDouble(MZoom), 6);
+    end;
+  end;
+end;
+
+
 procedure TForm1.EnableAllControls;
 begin
   Form1.BorderIcons := [biMaximize, biMinimize, biSystemMenu];
@@ -3222,10 +3475,12 @@ begin
   UpDown1.Enabled := True;
   BitBtn2.Enabled := True;
   BitBtn3.Enabled := True;
+  UpdateHistoryButtons;
   FilamentColorBtn.Enabled := True;
   PresetComboBox.Enabled := True;
   SaveBookmarkBtn.Enabled := True;
   LoadBookmarkBtn.Enabled := True;
+  EngineSelection.Enabled := Assigned(OpenCLEngine) and OpenCLEngine.Available;
   Timer1.Enabled := False;
   Timer1Timer(nil);
   Screen.Cursor := crDefault;
@@ -3249,10 +3504,12 @@ begin
   UpDown1.Enabled := False;
   BitBtn2.Enabled := False;
   BitBtn3.Enabled := False;
+  UpdateHistoryButtons;
   FilamentColorBtn.Enabled := False;
   PresetComboBox.Enabled := False;
   SaveBookmarkBtn.Enabled := False;
   LoadBookmarkBtn.Enabled := False;
+  EngineSelection.Enabled := False;
   Timer1.Enabled := True;
 end;
 
@@ -3447,6 +3704,38 @@ begin
   Caption := Format('Fractals on %d threads | %d-bit | %.1f GB RAM (Max Save Zoom: x%d)',
     [CPU, SizeOf(Pointer) * 8, SysTotalRAMBytes / 1073741824.0, SysMaxSaveZoom]);
 
+  OpenCLEngine := TOpenCLFractalEngine.Create;
+  EngineSelection.Style := csDropDownList;
+  EngineSelection.Items.Clear;
+  EngineSelection.Items.Add(Format('CPU (%d threads)', [CPU]));
+
+  if OpenCLEngine.Available then
+  begin
+    for i := 0 to OpenCLEngine.GPUCount - 1 do
+      EngineSelection.Items.Add(Format('GPU %d: %s',
+        [i + 1, OpenCLEngine.GPUName[i]]));
+
+    if OpenCLEngine.GPUCount > 1 then
+    begin
+      EngineSelection.Items.Add('All GPUs');
+      EngineSelection.ItemIndex := EngineSelection.Items.Count - 1;
+      // Auto-select "All GPUs"
+    end
+    else
+      EngineSelection.ItemIndex := 1; // Auto-select "GPU 1"
+
+    EngineSelection.Enabled := True;
+  end
+  else
+  begin
+    EngineSelection.ItemIndex := 0; // Fallback to CPU
+    EngineSelection.Enabled := False;
+  end;
+
+  EngineSelection.OnChange := @EngineSelectionChange;
+  UpdateFormTitle;
+
+
   VisibleControlPanel := True;
   Timer1.Interval := 50;
 
@@ -3539,6 +3828,20 @@ begin
   FadeTimer.OnTimer := @FadeTimerTimer;
   FadeTimer.Enabled := True;
   UpdateFilamentColorSwatch;
+  Mcx1minLabel.OnMouseUp := @CoordLabelMouseUp;
+  Mcx2minLabel.OnMouseUp := @CoordLabelMouseUp;
+  Mcy1minLabel.OnMouseUp := @CoordLabelMouseUp;
+  Mcy2minLabel.OnMouseUp := @CoordLabelMouseUp;
+  Mcx1curLabel.OnMouseUp := @CoordLabelMouseUp;
+  Mcx2curLabel.OnMouseUp := @CoordLabelMouseUp;
+  Mcy1curLabel.OnMouseUp := @CoordLabelMouseUp;
+  Mcy2curLabel.OnMouseUp := @CoordLabelMouseUp;
+  JcxLabel.OnMouseUp := @CoordLabelMouseUp;
+  JcyLabel.OnMouseUp := @CoordLabelMouseUp;
+  JPanXLabel.OnMouseUp := @CoordLabelMouseUp;
+  JPanYLabel.OnMouseUp := @CoordLabelMouseUp;
+  MZoomLabel.OnMouseUp := @CoordLabelMouseUp;
+  JZoomLabel.OnMouseUp := @CoordLabelMouseUp;
 
 end;
 
@@ -3571,6 +3874,8 @@ begin
   MResolutionLabel.Caption := 'Resolution: ' + IntToStr(ixmax) +
     ' x ' + IntToStr(iymax) + ' pixels';
   MZoomLabel.Caption := 'Zoom=' + FloatToStrF(MZoom, ffExponent, 4, 2);
+  MZoomLabel.Hint := 'Zoom=' + QDToPlainDecimal(QDFromDouble(MZoom), 6) +
+    LineEnding + '(Right-click to copy all coordinates)';
 
   // Julia
   JcxLabel.Caption := 'cx=' + FloatToStrF(QDToDouble(jcx), ffnumber, 2, 16);
@@ -3580,11 +3885,13 @@ begin
 
   JX1Label.Caption := 'Top Left: (' + IntToStr(jx1) + ', ' + IntToStr(jy1) + ')';
   JX2Label.Caption := 'Current:  (' + IntToStr(jx2) + ', ' + IntToStr(jy2) + ')';
-  JZoomLabel.Caption := 'Zoom=' + FloatToStrF(QDToDouble(zoom), ffExponent, 4, 2);
   JPanXLabel.Caption := 'Pan X=' + FloatToStrF(QDToDouble(MoveX), ffnumber, 2, 4);
   JPanYLabel.Caption := 'Pan Y=' + FloatToStrF(QDToDouble(MoveY), ffnumber, 2, 4);
   JPanXLabel.Hint := 'Pan X=' + QDToFullString(MoveX);
   JPanYLabel.Hint := 'Pan Y=' + QDToFullString(MoveY);
+  JZoomLabel.Caption := 'Zoom=' + FloatToStrF(QDToDouble(zoom), ffExponent, 4, 2);
+  JZoomLabel.Hint := 'Zoom=' + QDToPlainDecimal(zoom, 6) +
+    LineEnding + '(Right-click to copy all coordinates)';
 
   if JuliaSync then
   begin
@@ -3672,6 +3979,7 @@ begin
   SetLength(ZoomHistory, Length(ZoomHistory) + 1);
   ZoomHistoryIndex := High(ZoomHistory);
   ZoomHistory[ZoomHistoryIndex] := State;
+  UpdateHistoryButtons;
 end;
 
 procedure TForm1.ApplyZoomState(const State: TZoomState);
@@ -3723,6 +4031,7 @@ begin
     Dec(ZoomHistoryIndex);
     ApplyZoomState(ZoomHistory[ZoomHistoryIndex]);
   end;
+  UpdateHistoryButtons;
 end;
 
 procedure TForm1.RedoZoom;
@@ -3733,6 +4042,7 @@ begin
     Inc(ZoomHistoryIndex);
     ApplyZoomState(ZoomHistory[ZoomHistoryIndex]);
   end;
+  UpdateHistoryButtons;
 end;
 
 procedure TForm1.FormKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
@@ -3964,6 +4274,21 @@ begin
 
     if (Abs(x2 - x1) > 2) and (Abs(y2 - y1) > 2) and MandelbrotDrawed then
     begin
+      if ExceedsSelectedGPUZoomLimit(QDToDouble(QDSub(cxmax, cxmin)) /
+        Max(1, ixmax), QDToDouble(QDSub(cymax, cymin)) / Max(1, iymax)) then
+      begin
+        // Restore previous viewport so coordinates stay untouched
+        cxmin := ZoomHistory[ZoomHistoryIndex].cxmin;
+        cxmax := ZoomHistory[ZoomHistoryIndex].cxmax;
+        cymin := ZoomHistory[ZoomHistoryIndex].cymin;
+        cymax := ZoomHistory[ZoomHistoryIndex].cymax;
+        cxminabs := cxmin;
+        cxmaxabs := cxmax;
+        cyminabs := cymin;
+        cymaxabs := cymax;
+        UpdateInfo();
+        Exit;
+      end;
       MZoom := MZoom * Min(ixmax / Abs(x2 - x1), iymax / Abs(y2 - y1));
       UpdateInfo();
       PushZoomHistory;
@@ -4075,13 +4400,20 @@ begin
           im_top := QDAdd(MoveY, QDMulDouble(stepYQD, Min(jy1, jy2) - iymax * 0.5));
           re_right := QDAdd(MoveX, QDMulDouble(stepXQD, Max(jx1, jx2) - ixmax * 0.5));
           im_bottom := QDAdd(MoveY, QDMulDouble(stepYQD, Max(jy1, jy2) - iymax * 0.5));
-
-          MoveX := QDDivDouble(QDAdd(re_left, re_right), 2.0);
-          MoveY := QDDivDouble(QDAdd(im_top, im_bottom), 2.0);
-
           scaleX := ixmax / Abs(jx2 - jx1);
           scaleY := iymax / Abs(jy2 - jy1);
           zoomFactor := Min(scaleX, scaleY) * 0.95;
+
+          if ExceedsSelectedGPUZoomLimit(4.0 / (QDToDouble(zoom) *
+            zoomFactor * Max(1, ixmax)), 4.0 / (QDToDouble(zoom) *
+            zoomFactor * Max(1, iymax))) then
+          begin
+            Shape1.Hide;
+            Exit;
+          end;
+
+          MoveX := QDDivDouble(QDAdd(re_left, re_right), 2.0);
+          MoveY := QDDivDouble(QDAdd(im_top, im_bottom), 2.0);
 
           // Multiply existing 256-bit zoom by zoomFactor (preserves full 212-bit precision!)
           zoom := QDMulDouble(zoom, zoomFactor);
@@ -4186,7 +4518,14 @@ procedure TForm1.Timer1Timer(Sender: TObject);
 var
   i, pos, doneRows, totalRows: integer;
   pct: double;
+  engineTag: string;
 begin
+  if (EngineSelection.ItemIndex > 0) and Assigned(OpenCLEngine) and
+    OpenCLEngine.Available then
+    engineTag := '[GPU] '
+  else
+    engineTag := '[CPU] ';
+
   case TimerSet of
     tsJulia:
     begin
@@ -4210,8 +4549,9 @@ begin
       StopTime := now;
       pct := (doneRows * 100.0) / totalRows;
       Label31.Font.Color := clWhite - ColorToRGB(JuliaImage.canvas.Pixels[10, 10]);
-      Label31.Caption := 'Rendering Julia set: ' + FloatToStrF(pct, ffNumber, 3, 2) +
-        '%; Time: ' + FormatDateTime('h"h "n"m "s"s"', Form1.StopTime - Form1.StartTime);
+      Label31.Caption := engineTag + 'Rendering Julia set: ' +
+        FloatToStrF(pct, ffNumber, 3, 2) + '%; Time: ' +
+        FormatDateTime('h"h "n"m "s"s"', Form1.StopTime - Form1.StartTime);
       ProgressBar1.Hint := Label31.Caption;
     end;
     tsMandelbrot:
@@ -4237,7 +4577,7 @@ begin
       pct := (doneRows * 100.0) / totalRows;
       Label31.Font.Color := clWhite -
         ColorToRGB(MandelbrotImage.canvas.Pixels[10, 10]);
-      Label31.Caption := 'Rendering Mandelbrot set: ' +
+      Label31.Caption := engineTag + 'Rendering Mandelbrot set: ' +
         FloatToStrF(pct, ffNumber, 3, 2) + '%; Time: ' +
         FormatDateTime('h"h "n"m "s"s"', Form1.StopTime - Form1.StartTime);
       ProgressBar2.Hint := Label31.Caption;
@@ -4418,6 +4758,335 @@ begin
   RecolorActiveFractal;
 end;
 
+function TForm1.TryRenderOnGPU(targetW, targetH: int64): boolean;
+var
+  maxIter, x, y, idx, subIdx, k, subIter, gpuIdx: integer;
+  stepW, stepH, baseStartRe, baseStartIm, zoomVal, halfW, halfH: double;
+  refFlat: array of single;
+  gpuOK, useDEM, useSSAA: boolean;
+  cxQD, cyQD, stepXQD, stepYQD, subCxQD, subCyQD: TQDouble;
+  zxQD, zyQD, zx2QD, zy2QD: TQDouble;
+  LUT: TBGRPalette;
+  rowPtr: PBGR;
+  curCol: TBGR;
+  sumR, sumG, sumB: integer;
+  isEdge: boolean;
+begin
+  Result := False;
+  if EngineSelection.ItemIndex <= 0 then Exit;
+  if (not Assigned(OpenCLEngine)) or (not OpenCLEngine.Available) then Exit;
+  if (targetW <= 0) or (targetH <= 0) then Exit;
+
+  if (OpenCLEngine.GPUCount > 1) and (EngineSelection.ItemIndex =
+    EngineSelection.Items.Count - 1) then
+    gpuIdx := -1 // All GPUs in parallel
+  else
+    gpuIdx := EngineSelection.ItemIndex - 1; // Specific GPU (0, 1, ...)
+
+  maxIter := StrToIntDef(Form1.Edit1.Text, 200);
+  useDEM := Form1.DEMCheckBox.Checked;
+
+  IterBufWidth := targetW;
+  IterBufHeight := targetH;
+  IterBufMaxIter := maxIter;
+  IterBufIsMandelbrot := (RadioGroup1.ItemIndex = 0);
+  DEMHasValidData := useDEM;
+  SetLength(IterBuffer, targetW * targetH);
+  SetLength(SmoothIterBuffer, targetW * targetH);
+  SetLength(DEMFactorBuffer, targetW * targetH);
+
+  // Flatten RefOrbit into interleaved Single [re0, im0, re1, im1, ...] for native fp32 GPU speed
+  if PerturbData.Active and (PerturbData.MaxRefIter >= 0) then
+  begin
+    SetLength(refFlat, (PerturbData.MaxRefIter + 1) * 2);
+    for k := 0 to PerturbData.MaxRefIter do
+    begin
+      refFlat[k * 2] := single(PerturbData.RefOrbit[k].re);
+      refFlat[k * 2 + 1] := single(PerturbData.RefOrbit[k].im);
+    end;
+  end
+  else
+    SetLength(refFlat, 0);
+
+  if RadioGroup1.ItemIndex = 0 then
+  begin
+    useSSAA := Form1.MSSAACheckBox.Checked;
+    stepW := QDToDouble(QDSub(Form1.cxmax, Form1.cxmin)) / targetW;
+    stepH := QDToDouble(QDSub(Form1.cymax, Form1.cymin)) / targetH;
+    if ExceedsSelectedGPUZoomLimit(stepW, stepH) then
+    begin
+      // Automatically switch to CPU so the preset/bookmark still renders cleanly!
+      EngineSelection.ItemIndex := 0;
+      UpdateFormTitle;
+      Exit(False);
+    end;
+    if PerturbData.Active then
+    begin
+      baseStartRe := QDToDouble(QDSub(Form1.cxmin, PerturbData.RefC_Re));
+      baseStartIm := QDToDouble(QDSub(Form1.cymin, PerturbData.RefC_Im));
+    end
+    else
+    begin
+      baseStartRe := QDToDouble(Form1.cxmin);
+      baseStartIm := QDToDouble(Form1.cymin);
+    end;
+
+    gpuOK := OpenCLEngine.RenderMandelbrotGPU(gpuIdx, targetW,
+      targetH, maxIter, PerturbData.Active, useDEM, baseStartRe,
+      baseStartIm, stepW, stepH, refFlat, PerturbData.MaxRefIter,
+      PerturbData.SkipIter, PerturbData.SkipA.re, PerturbData.SkipA.im,
+      PerturbData.SkipB.re, PerturbData.SkipB.im, PerturbData.SkipC.re,
+      PerturbData.SkipC.im, IterBuffer, SmoothIterBuffer, DEMFactorBuffer);
+  end
+  else
+  begin
+    useSSAA := Form1.JSSAACheckBox1.Checked;
+    zoomVal := QDToDouble(Form1.zoom);
+    if zoomVal = 0.0 then zoomVal := 1.0;
+    halfW := targetW * 0.5;
+    halfH := targetH * 0.5;
+    stepW := 4.0 / (zoomVal * targetW);
+    stepH := 4.0 / (zoomVal * targetH);
+    if ExceedsSelectedGPUZoomLimit(stepW, stepH) then
+    begin
+      EngineSelection.ItemIndex := 0;
+      UpdateFormTitle;
+      Exit(False);
+    end;
+    if PerturbData.Active then
+    begin
+      baseStartRe := QDToDouble(QDSub(Form1.moveX, PerturbData.RefC_Re)) - halfW * stepW;
+      baseStartIm := QDToDouble(QDSub(Form1.moveY, PerturbData.RefC_Im)) - halfH * stepH;
+    end
+    else
+    begin
+      baseStartRe := QDToDouble(Form1.moveX) - halfW * stepW;
+      baseStartIm := QDToDouble(Form1.moveY) - halfH * stepH;
+    end;
+
+    gpuOK := OpenCLEngine.RenderJuliaGPU(gpuIdx, targetW, targetH,
+      maxIter, PerturbData.Active, useDEM, QDToDouble(Form1.jcx),
+      QDToDouble(Form1.jcy), baseStartRe, baseStartIm, stepW, stepH,
+      refFlat, PerturbData.MaxRefIter, PerturbData.SkipIter,
+      PerturbData.SkipA.re, PerturbData.SkipA.im, PerturbData.SkipB.re,
+      PerturbData.SkipB.im, PerturbData.SkipC.re, PerturbData.SkipC.im,
+      IterBuffer, SmoothIterBuffer, DEMFactorBuffer);
+  end;
+
+  if not gpuOK then Exit;
+
+  // CPU Glitch Repair Pass for any pixel flagged -1 in 256-bit TQDouble
+  if PerturbData.Active then
+  begin
+    if RadioGroup1.ItemIndex = 0 then
+    begin
+      stepXQD := QDDivDouble(QDSub(Form1.cxmax, Form1.cxmin), targetW);
+      stepYQD := QDDivDouble(QDSub(Form1.cymax, Form1.cymin), targetH);
+      for y := 0 to targetH - 1 do
+      begin
+        idx := y * targetW;
+        for x := 0 to targetW - 1 do
+        begin
+          if IterBuffer[idx] < 0 then
+          begin
+            cxQD := QDAdd(Form1.cxmin, QDMulDouble(stepXQD, x));
+            cyQD := QDAdd(Form1.cymin, QDMulDouble(stepYQD, y));
+            zxQD := QDFromDouble(0.0);
+            zyQD := QDFromDouble(0.0);
+            zx2QD := QDFromDouble(0.0);
+            zy2QD := QDFromDouble(0.0);
+            subIter := 0;
+            while (subIter < maxIter) and ((zx2QD.x0 + zy2QD.x0) < 256.0) do
+            begin
+              zyQD := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), cyQD);
+              zxQD := QDAdd(QDSub(zx2QD, zy2QD), cxQD);
+              zx2QD := QDSqr(zxQD);
+              zy2QD := QDSqr(zyQD);
+              Inc(subIter);
+            end;
+            IterBuffer[idx] := subIter;
+            SmoothIterBuffer[idx] :=
+              ComputeSmoothIter(subIter, maxIter, zx2QD.x0 + zy2QD.x0);
+            DEMFactorBuffer[idx] := 1.0;
+          end;
+          Inc(idx);
+        end;
+      end;
+    end
+    else
+    begin
+      zoomVal := QDToDouble(Form1.zoom);
+      if zoomVal = 0.0 then zoomVal := 1.0;
+      stepXQD := QDDivDouble(QDDivDouble(QDFromDouble(4.0), zoomVal), targetW);
+      stepYQD := QDDivDouble(QDDivDouble(QDFromDouble(4.0), zoomVal), targetH);
+      for y := 0 to targetH - 1 do
+      begin
+        idx := y * targetW;
+        for x := 0 to targetW - 1 do
+        begin
+          if IterBuffer[idx] < 0 then
+          begin
+            zxQD := QDAdd(Form1.moveX, QDMulDouble(stepXQD, x - targetW * 0.5));
+            zyQD := QDAdd(Form1.moveY, QDMulDouble(stepYQD, y - targetH * 0.5));
+            zx2QD := QDSqr(zxQD);
+            zy2QD := QDSqr(zyQD);
+            subIter := 0;
+            while (subIter < maxIter) and ((zx2QD.x0 + zy2QD.x0) < 256.0) do
+            begin
+              zyQD := QDAdd(QDMulDouble(QDMul(zxQD, zyQD), 2.0), Form1.jcy);
+              zxQD := QDAdd(QDSub(zx2QD, zy2QD), Form1.jcx);
+              zx2QD := QDSqr(zxQD);
+              zy2QD := QDSqr(zyQD);
+              Inc(subIter);
+            end;
+            IterBuffer[idx] := subIter;
+            SmoothIterBuffer[idx] :=
+              ComputeSmoothIter(subIter, maxIter, zx2QD.x0 + zy2QD.x0);
+            DEMFactorBuffer[idx] := 1.0;
+          end;
+          Inc(idx);
+        end;
+      end;
+    end;
+  end;
+
+  LUT := BuildPaletteLUT(maxIter, Form1.Pallette, Form1.PaletteTrackBar.Position,
+    (Form1.DensityTrackBar.Max + Form1.DensityTrackBar.Min -
+    Form1.DensityTrackBar.Position) / 10.0);
+
+  idx := 0;
+  for y := 0 to targetH - 1 do
+  begin
+    rowPtr := Form1.RowPointers[y];
+    for x := 0 to targetW - 1 do
+    begin
+      if Form1.SmoothColorCheckBox.Checked then
+        rowPtr[x] := LookupSmoothLUT(LUT, SmoothIterBuffer[idx], maxIter)
+      else
+        rowPtr[x] := LookupSmoothLUT(LUT, IterBuffer[idx], maxIter);
+      Inc(idx);
+    end;
+  end;
+
+  if useSSAA and (not PerturbData.Active) then
+  begin
+    for y := 1 to targetH - 2 do
+    begin
+      rowPtr := Form1.RowPointers[y];
+      idx := y * targetW + 1;
+      for x := 1 to targetW - 2 do
+      begin
+        subIter := IterBuffer[idx];
+        isEdge := (Abs(subIter - IterBuffer[idx - 1]) >= 2) or
+          (Abs(subIter - IterBuffer[idx + 1]) >= 2) or
+          (Abs(subIter - IterBuffer[idx - targetW]) >= 2) or
+          (Abs(subIter - IterBuffer[idx + targetW]) >= 2);
+        if isEdge then
+        begin
+          sumR := 0;
+          sumG := 0;
+          sumB := 0;
+          for k := 0 to 2 do
+            for subIdx := 0 to 2 do
+            begin
+              if RadioGroup1.ItemIndex = 0 then
+              begin
+                subCxQD := QDAdd(Form1.cxmin,
+                  QDMulDouble(QDDivDouble(QDSub(Form1.cxmax, Form1.cxmin), targetW),
+                  x + (2 * subIdx + 1) / 6.0));
+                subCyQD := QDAdd(Form1.cymin,
+                  QDMulDouble(QDDivDouble(QDSub(Form1.cymax, Form1.cymin), targetH),
+                  y + (2 * k + 1) / 6.0));
+                subIter := CalcMandelbrotIterations(subCxQD, subCyQD, maxIter);
+              end
+              else
+              begin
+                zoomVal := QDToDouble(Form1.zoom);
+                if zoomVal = 0.0 then zoomVal := 1.0;
+                subCxQD := QDAdd(Form1.moveX,
+                  QDMulDouble(QDDivDouble(QDDivDouble(QDFromDouble(4.0), zoomVal),
+                  targetW), (x + (2 * subIdx + 1) / 6.0) - targetW * 0.5));
+                subCyQD := QDAdd(Form1.moveY,
+                  QDMulDouble(QDDivDouble(QDDivDouble(QDFromDouble(4.0), zoomVal),
+                  targetH), (y + (2 * k + 1) / 6.0) - targetH * 0.5));
+                subIter := CalcJuliaIterations(subCxQD, subCyQD,
+                  Form1.jcx, Form1.jcy, maxIter);
+              end;
+              curCol := LookupSmoothLUT(LUT, subIter, maxIter);
+              Inc(sumR, curCol.R);
+              Inc(sumG, curCol.G);
+              Inc(sumB, curCol.B);
+            end;
+          rowPtr[x].R := byte(sumR div 9);
+          rowPtr[x].G := byte(sumG div 9);
+          rowPtr[x].B := byte(sumB div 9);
+        end;
+        Inc(idx);
+      end;
+    end;
+  end;
+
+  CompletedRows := targetH;
+  Timer1Timer(nil);
+  ActiveRenderThreads := 1;
+  OnRenderThreadDone;
+  Result := True;
+end;
+
+
+procedure TForm1.UpdateFormTitle;
+var
+  selText: string;
+begin
+  if (EngineSelection.ItemIndex > 0) and Assigned(OpenCLEngine) and
+    OpenCLEngine.Available then
+  begin
+    selText := EngineSelection.Items[EngineSelection.ItemIndex];
+    Caption := Format('Fractals [%s] | %.1f GB RAM (Max Save Zoom: x%d)',
+      [selText, SysTotalRAMBytes / 1073741824.0, SysMaxSaveZoom]);
+  end
+  else if Assigned(OpenCLEngine) and (not OpenCLEngine.Available) then
+    Caption := Format('Fractals [%d CPU threads | %s] | %.1f GB RAM (Max Save Zoom: x%d)',
+      [CPU, OpenCLEngine.LastError, SysTotalRAMBytes / 1073741824.0, SysMaxSaveZoom])
+  else
+    Caption := Format(
+      'Fractals [%d CPU threads] | %d-bit | %.1f GB RAM (Max Save Zoom: x%d)',
+      [CPU, SizeOf(Pointer) * 8, SysTotalRAMBytes / 1073741824.0, SysMaxSaveZoom]);
+end;
+
+
+procedure TForm1.EngineSelectionChange(Sender: TObject);
+begin
+  UpdateFormTitle;
+end;
+
+function TForm1.ExceedsSelectedGPUZoomLimit(const nextStepW, nextStepH: double): boolean;
+const
+  FP32_MIN_STEP = 1.0e-7; // ~7 decimal digits limit of 32-bit float
+var
+  gpuIdx: integer;
+begin
+  Result := False;
+  if EngineSelection.ItemIndex <= 0 then Exit; // CPU supports up to ~1e60
+  if (not Assigned(OpenCLEngine)) or (not OpenCLEngine.Available) then Exit;
+
+  if (OpenCLEngine.GPUCount > 1) and (EngineSelection.ItemIndex =
+    EngineSelection.Items.Count - 1) then
+    gpuIdx := -1
+  else
+    gpuIdx := EngineSelection.ItemIndex - 1;
+
+  if OpenCLEngine.UsesFP32Only(gpuIdx) and
+    ((Abs(nextStepW) < FP32_MIN_STEP) or (Abs(nextStepH) < FP32_MIN_STEP)) then
+  begin
+    MessageBox(0,
+      PChar('Maximum zoom reached for the selected 32-bit GPU (' +
+      EngineSelection.Items[EngineSelection.ItemIndex] + ').' +
+      LineEnding + 'Switch Engine Selection to CPU (or an fp64 GPU) to zoom deeper.'),
+      PChar('GPU Precision Limit Reached'), MB_ICONWARNING);
+    Result := True;
+  end;
+end;
 
 procedure TForm1.BitBtn2Click(Sender: TObject);
 var
@@ -4511,11 +5180,13 @@ begin
       JP.Fixmax := targetW;
       JP.Fiymax := targetH;
 
-      if (targetW > 0) and (Abs(4.0 / (QDToDouble(Form1.zoom) * targetW)) < 1e-9) then
+      if (targetW > 0) and (Abs(4.0 / (QDToDouble(Form1.zoom) * targetW)) < 1e-12) then
         BuildJuliaPerturbationData(Form1.moveX, Form1.moveY, Form1.jcx,
           Form1.jcy, QDToDouble(Form1.zoom), JP.jmaxiterations, PerturbData)
       else
         PerturbData.Active := False;
+
+      if TryRenderOnGPU(targetW, targetH) then Exit;
 
       for i := Low(JThreads) to High(JThreads) do
         JThreads[i] := TMyJuliaThread.Create(False, i, JP);
@@ -4552,17 +5223,20 @@ begin
       else
         pixelW := 1.0;
 
-      if pixelW < 1e-09 then
+      if pixelW < 1e-13 then
         BuildMandelbrotPerturbationData(Form1.cxmin, Form1.cxmax,
           Form1.cymin, Form1.cymax, MP.MaxIterations, PerturbData)
       else
         PerturbData.Active := False;
+
+      if TryRenderOnGPU(targetW, targetH) then Exit;
 
       for i := Low(MThreads) to High(MThreads) do
         MThreads[i] := TMyMandelbrotThread.Create(False, i, MP);
     end;
   end;
 end;
+
 
 procedure TForm1.BitBtn3Click(Sender: TObject);
 var
@@ -4793,6 +5467,7 @@ begin
   begin
     Timer1.Enabled := False;
     CleanupThreads;
+    FreeAndNil(OpenCLEngine);
     FadingOut := True;
     AlphaBlend := True;
     AlphaBlendValue := 255;
