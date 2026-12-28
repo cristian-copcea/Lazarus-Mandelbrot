@@ -21,7 +21,7 @@
       <UseVersionInfo Value="True"/>
       <AutoIncrementBuild Value="True"/>
       <MajorVersionNr Value="1"/>
-      <BuildNr Value="1"/>
+      <BuildNr Value="2"/>
       <StringTable Comments="Cristian Copcea" CompanyName="Cristian Copcea" FileDescription="Mandelbrot and Julia sets generator" LegalCopyright="Cristian Copcea" LegalTrademarks="Cristian Copcea" ProductVersion="1.0.0.1"/>
     </VersionInfo>
     <BuildModes>
@@ -65,6 +65,11 @@
         <HasResources Value="True"/>
         <ResourceBaseClass Value="Form"/>
         <UnitName Value="Unit2"/>
+      </Unit>
+      <Unit>
+        <Filename Value="uopenclfractal.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uOpenCLFractal"/>
       </Unit>
     </Units>
   </ProjectOptions>

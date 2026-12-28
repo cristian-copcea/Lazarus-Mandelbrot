@@ -1,7 +1,7 @@
 object Form1: TForm1
-  Left = 181
+  Left = -786
   Height = 830
-  Top = -1616
+  Top = -1730
   Width = 1593
   Caption = 'Fractals'
   ClientHeight = 830
@@ -2024,10 +2024,10 @@ object Form1: TForm1
           OnSelectionChanged = RadioGroup2SelectionChanged
         end
         object BitBtn2: TBitBtn
-          Left = 260
-          Height = 60
-          Top = 12
-          Width = 60
+          Left = 313
+          Height = 35
+          Top = 42
+          Width = 45
           Caption = 'Plot!'
           TabOrder = 0
           OnClick = BitBtn2Click
@@ -2061,11 +2061,11 @@ object Form1: TForm1
           OnSelectionChanged = RadioGroup1SelectionChanged
         end
         object BitBtn3: TBitBtn
-          Left = 320
-          Height = 60
+          Left = 357
+          Height = 36
           Hint = 'Save original or resolution multiplied image'
-          Top = 12
-          Width = 60
+          Top = 41
+          Width = 45
           Caption = 'Save'
           ParentShowHint = False
           ShowHint = True
@@ -2073,11 +2073,11 @@ object Form1: TForm1
           OnClick = BitBtn3Click
         end
         object UpDown1: TUpDown
-          Left = 380
+          Left = 403
           Height = 35
           Hint = 'Resolution Multiplier Change'
           Top = 37
-          Width = 34
+          Width = 20
           Min = 0
           ParentShowHint = False
           Position = 0
@@ -2086,7 +2086,7 @@ object Form1: TForm1
           OnChangingEx = UpDown1ChangingEx
         end
         object Label35: TLabel
-          Left = 419
+          Left = 424
           Height = 20
           Top = 52
           Width = 8
@@ -2121,7 +2121,7 @@ object Form1: TForm1
           ShowHint = True
         end
         object Label32: TLabel
-          Left = 430
+          Left = 435
           Height = 20
           Hint = 'Resolution multiplier'
           Top = 52
@@ -2158,30 +2158,6 @@ object Form1: TForm1
           Caption = 'Highlight thin filaments'
           TabOrder = 6
           OnChange = DEMCheckBoxChange
-        end
-        object SpeedButton3: TSpeedButton
-          Left = 191
-          Height = 18
-          Hint = 'Undo  (Ctrl-Z)'
-          Top = 24
-          Width = 18
-          Images = ImageList1
-          ImageIndex = 2
-          ShowHint = True
-          ParentShowHint = False
-          OnClick = UndoZoom
-        end
-        object SpeedButton4: TSpeedButton
-          Left = 220
-          Height = 18
-          Hint = 'Redo (Ctrl-Y or Ctrl-Shift-Z)'
-          Top = 24
-          Width = 18
-          Images = ImageList1
-          ImageIndex = 3
-          ShowHint = True
-          ParentShowHint = False
-          OnClick = RedoZoom
         end
         object SmoothColorCheckBox: TCheckBox
           Left = 237
@@ -2225,6 +2201,20 @@ object Form1: TForm1
           TabOrder = 10
           OnClick = FilamentColorBtnClick
           OnMouseUp = FilamentColorBtnMouseUp
+        end
+        object EngineSelection: TComboBox
+          Left = 174
+          Height = 28
+          Top = 12
+          Width = 222
+          ItemHeight = 20
+          ItemIndex = 0
+          Items.Strings = (
+            'Engine Select'
+            'CPU'
+          )
+          TabOrder = 11
+          Text = 'Engine Select'
         end
       end
       object Panel7: TPanel
@@ -2417,10 +2407,10 @@ object Form1: TForm1
     end
     object PresetComboBox: TComboBox
       Left = 14
-      Height = 25
+      Height = 28
       Top = 791
       Width = 236
-      ItemHeight = 17
+      ItemHeight = 20
       ItemIndex = 0
       Items.Strings = (
         '-- Select a Famous Location --'
@@ -2475,6 +2465,30 @@ object Form1: TForm1
       ShowHint = True
       ParentShowHint = False
       OnClick = SaveBookmarkBtnClick
+    end
+    object SpeedButton3: TSpeedButton
+      Left = 335
+      Height = 28
+      Hint = 'Undo  (Ctrl-Z)'
+      Top = 791
+      Width = 28
+      Images = ImageList1
+      ImageIndex = 2
+      ShowHint = True
+      ParentShowHint = False
+      OnClick = UndoZoom
+    end
+    object SpeedButton4: TSpeedButton
+      Left = 364
+      Height = 28
+      Hint = 'Redo (Ctrl-Y or Ctrl-Shift-Z)'
+      Top = 791
+      Width = 28
+      Images = ImageList1
+      ImageIndex = 3
+      ShowHint = True
+      ParentShowHint = False
+      OnClick = RedoZoom
     end
   end
   object ColorDialog1: TColorDialog
