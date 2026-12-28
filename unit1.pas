@@ -302,6 +302,8 @@ type
     procedure MiniMapPaintBoxMouseUp(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: integer);
     procedure FormulaChange(Sender: TObject);
+    procedure FractalImageMouseWheel(Sender: TObject; Shift: TShiftState;
+      WheelDelta: integer; MousePos: TPoint; var Handled: boolean);
 
   private
     CPU: integer;
@@ -2057,6 +2059,134 @@ begin
 
   ax2 := ax1 + Round(signX * absDx);
   ay2 := ay1 + Round(signY * absDy);
+end;
+
+procedure TForm1.FractalImageMouseWheel(Sender: TObject; Shift: TShiftState;
+  WheelDelta: integer; MousePos: TPoint; var Handled: boolean);
+const
+  ZOOM_STEP = 2.0;
+var
+  factor, zoomVal, nextZoomVal, nextStepW, nextStepH: double;
+  targetX, targetY, w, h: integer;
+  cursorReQD, cursorImQD, newSpanX, newSpanY, spanX, spanY: TQDouble;
+  stepXQD, stepYQD, newStepXQD, newStepYQD: TQDouble;
+  previewBmp: TBitmap;
+  srcRect, dstRect: TRect;
+  img: TImage;
+begin
+  Handled := True;
+  if saving or (not ThreadsDone) or (WheelDelta = 0) then Exit;
+
+  if WheelDelta > 0 then
+    factor := ZOOM_STEP      // Scroll up -> Zoom in 2x
+  else
+    factor := 1.0 / ZOOM_STEP; // Scroll down -> Zoom out 2x
+
+  if RadioGroup1.ItemIndex = 0 then
+  begin
+    img := MandelbrotImage;
+    w := img.Width;
+    h := img.Height;
+    if (w <= 0) or (h <= 0) then Exit;
+
+    targetX := EnsureRange(MousePos.X, 0, w - 1);
+    targetY := EnsureRange(MousePos.Y, 0, h - 1);
+
+    spanX := QDSub(cxmaxabs, cxminabs);
+    spanY := QDSub(cymaxabs, cyminabs);
+    newSpanX := QDDivDouble(spanX, factor);
+    newSpanY := QDDivDouble(spanY, factor);
+
+    nextStepW := Abs(QDToDouble(newSpanX)) / w;
+    nextStepH := Abs(QDToDouble(newSpanY)) / h;
+    if (nextStepW = 0.0) or (nextStepH = 0.0) then Exit;
+    if ExceedsSelectedGPUZoomLimit(nextStepW, nextStepH) then Exit;
+
+    // Anchor complex coordinate under cursor so it stays fixed on screen
+    cursorReQD := QDInterp(cxminabs, cxmaxabs, targetX, w);
+    cursorImQD := QDInterp(cyminabs, cymaxabs, targetY, h);
+
+    cxminabs := QDSub(cursorReQD, QDMulDouble(newSpanX, targetX / w));
+    cxmaxabs := QDAdd(cxminabs, newSpanX);
+    cyminabs := QDSub(cursorImQD, QDMulDouble(newSpanY, targetY / h));
+    cymaxabs := QDAdd(cyminabs, newSpanY);
+
+    cxmin := cxminabs;
+    cxmax := cxmaxabs;
+    cymin := cyminabs;
+    cymax := cymaxabs;
+    MZoom := MZoom * factor;
+  end
+  else
+  begin
+    img := JuliaImage;
+    w := img.Width;
+    h := img.Height;
+    if (w <= 0) or (h <= 0) then Exit;
+
+    targetX := EnsureRange(MousePos.X, 0, w - 1);
+    targetY := EnsureRange(MousePos.Y, 0, h - 1);
+
+    zoomVal := QDToDouble(zoom);
+    if zoomVal = 0.0 then zoomVal := 1.0;
+    nextZoomVal := zoomVal * factor;
+
+    nextStepW := 4.0 / (nextZoomVal * w);
+    nextStepH := 4.0 / (nextZoomVal * h);
+    if (nextStepW = 0.0) or (nextStepH = 0.0) then Exit;
+    if ExceedsSelectedGPUZoomLimit(nextStepW, nextStepH) then Exit;
+
+    // Compute complex point under cursor before zoom
+    stepXQD := QDDivDouble(QDDivDouble(QDFromDouble(4.0), zoomVal), w);
+    stepYQD := QDDivDouble(QDDivDouble(QDFromDouble(4.0), zoomVal), h);
+    cursorReQD := QDAdd(moveX, QDMulDouble(stepXQD, targetX - w * 0.5));
+    cursorImQD := QDAdd(moveY, QDMulDouble(stepYQD, targetY - h * 0.5));
+
+    // Update zoom and solve new (moveX, moveY) so cursorReQD/ImQD stays at (targetX, targetY)
+    zoom := QDMulDouble(zoom, factor);
+    newStepXQD := QDDivDouble(stepXQD, factor);
+    newStepYQD := QDDivDouble(stepYQD, factor);
+    moveX := QDSub(cursorReQD, QDMulDouble(newStepXQD, targetX - w * 0.5));
+    moveY := QDSub(cursorImQD, QDMulDouble(newStepYQD, targetY - h * 0.5));
+  end;
+
+  // Instant visual zoom preview around (targetX, targetY) before full render finishes
+  if Assigned(img.Picture.Bitmap) and (img.Picture.Bitmap.Width = w) and
+    (img.Picture.Bitmap.Height = h) then
+  begin
+    previewBmp := TBitmap.Create;
+    try
+      previewBmp.SetSize(w, h);
+      previewBmp.PixelFormat := pf24bit;
+      previewBmp.Canvas.Brush.Color := clBlack;
+      previewBmp.Canvas.FillRect(0, 0, w, h);
+
+      if factor > 1.0 then
+      begin
+        srcRect := Rect(Round(targetX - targetX / factor),
+          Round(targetY - targetY / factor), Round(targetX +
+          (w - targetX) / factor), Round(targetY + (h - targetY) / factor));
+        dstRect := Rect(0, 0, w, h);
+      end
+      else
+      begin
+        srcRect := Rect(0, 0, w, h);
+        dstRect := Rect(Round(targetX - targetX * factor),
+          Round(targetY - targetY * factor), Round(targetX +
+          (w - targetX) * factor), Round(targetY + (h - targetY) * factor));
+      end;
+
+      previewBmp.Canvas.StretchDraw(dstRect, img.Picture.Bitmap);
+      img.Picture.Bitmap.Assign(previewBmp);
+      img.Repaint;
+    finally
+      previewBmp.Free;
+    end;
+  end;
+
+  UpdateInfo();
+  PushZoomHistory;
+  BitBtn2Click(nil);
 end;
 
 procedure TForm1.PresetComboBoxChange(Sender: TObject);
@@ -3933,13 +4063,13 @@ begin
         [i + 1, OpenCLEngine.GPUName[i]]));
 
     if OpenCLEngine.GPUCount > 1 then
-    begin
       EngineSelection.Items.Add('All GPUs');
-      EngineSelection.ItemIndex := EngineSelection.Items.Count - 1;
-      // Auto-select "All GPUs"
-    end
+
+    // Default to the strongest 64-bit GPU (or strongest GPU if none support fp64)
+    if OpenCLEngine.GetBestGPUIndex >= 0 then
+      EngineSelection.ItemIndex := OpenCLEngine.GetBestGPUIndex + 1
     else
-      EngineSelection.ItemIndex := 1; // Auto-select "GPU 1"
+      EngineSelection.ItemIndex := 1;
 
     EngineSelection.Enabled := True;
   end
@@ -4086,6 +4216,8 @@ begin
   MiniMapPaintBox.OnMouseMove := @MiniMapPaintBoxMouseMove;
   MiniMapPaintBox.OnMouseUp := @MiniMapPaintBoxMouseUp;
   UpdateMiniMap;
+  MandelbrotImage.OnMouseWheel := @FractalImageMouseWheel;
+  JuliaImage.OnMouseWheel := @FractalImageMouseWheel;
 
 end;
 

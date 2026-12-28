@@ -100,6 +100,7 @@ type
     property GPUName[Index: integer]: string read GetGPUName;
     property LastError: string read fLastError;
     function UsesFP32Only(GPUIndex: integer): boolean;
+    function GetBestGPUIndex: integer;
 
     // FormulaType: 0 = Mandelbrot/Classic Julia, 1 = Burning Ship, 2 = Tricorn (Mandelbar)
     function RenderMandelbrotGPU(GPUIndex, FormulaType: integer;
@@ -369,6 +370,45 @@ begin
   else if val < -1e30 then Result := -1e30
   else
     Result := single(val);
+end;
+function TOpenCLFractalEngine.GetBestGPUIndex: integer;
+var
+  g: integer;
+  bestFP64Idx, bestFP32Idx: integer;
+  bestFP64CU, bestFP32CU: uint32;
+begin
+  Result := -1;
+  if not fAvailable then Exit;
+
+  bestFP64Idx := -1;
+  bestFP64CU := 0;
+  bestFP32Idx := -1;
+  bestFP32CU := 0;
+
+  for g := 0 to High(fGPUs) do
+  begin
+    if fGPUs[g].SupportsFP64 then
+    begin
+      if (bestFP64Idx < 0) or (fGPUs[g].ComputeUnits > bestFP64CU) then
+      begin
+        bestFP64Idx := g;
+        bestFP64CU := fGPUs[g].ComputeUnits;
+      end;
+    end
+    else
+    begin
+      if (bestFP32Idx < 0) or (fGPUs[g].ComputeUnits > bestFP32CU) then
+      begin
+        bestFP32Idx := g;
+        bestFP32CU := fGPUs[g].ComputeUnits;
+      end;
+    end;
+  end;
+
+  if bestFP64Idx >= 0 then
+    Result := bestFP64Idx
+  else
+    Result := bestFP32Idx;
 end;
 
 function TOpenCLFractalEngine.GetGPUCount: integer;
