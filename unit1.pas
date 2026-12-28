@@ -4039,9 +4039,13 @@ begin
   ZoomHistoryIndex := -1;
   PushZoomHistory;
   RadioGroup1.ItemIndex := 0;
-  ixmax := MandelbrotImage.Width;
-  iymax := MandelbrotImage.Height;
+  MandelbrotImage.SetBounds(0, 0, ScrollBox1.ClientWidth, ScrollBox1.ClientHeight);
+  JuliaImage.SetBounds(0, 0, ScrollBox1.ClientWidth, ScrollBox1.ClientHeight);
+  ixmax := ScrollBox1.ClientWidth;
+  iymax := ScrollBox1.ClientHeight;
   MandelbrotImage.Picture.Bitmap.SetSize(ixmax, iymax);
+  JuliaImage.Picture.Bitmap.SetSize(ixmax, iymax);
+  UpdateInfo();
   BitBtn2Click(BitBtn2);
   // Start completely transparent and fade in smoothly
   AlphaBlend := True;
@@ -4054,6 +4058,14 @@ begin
   FadeTimer.OnTimer := @FadeTimerTimer;
   FadeTimer.Enabled := True;
   UpdateFilamentColorSwatch;
+  Label31.Transparent := False;
+  Label31.Color := $001E1E1E; // Deep charcoal background
+  Label31.Font.Color := clWhite;
+  Label31.Font.Style := [fsBold];
+  Label31.Font.Size := 10;
+  Label31.AutoSize := True;
+  Label31.BringToFront;
+
   Mcx1minLabel.OnMouseUp := @CoordLabelMouseUp;
   Mcx2minLabel.OnMouseUp := @CoordLabelMouseUp;
   Mcy1minLabel.OnMouseUp := @CoordLabelMouseUp;
@@ -4785,11 +4797,12 @@ begin
 
       StopTime := now;
       pct := (doneRows * 100.0) / totalRows;
-      Label31.Font.Color := clWhite - ColorToRGB(JuliaImage.canvas.Pixels[10, 10]);
-      Label31.Caption := engineTag + 'Rendering Julia set: ' +
+      Label31.Font.Color := clWhite;
+      Label31.Caption := '  ' + engineTag + 'Rendering Julia set: ' +
         FloatToStrF(pct, ffNumber, 3, 2) + '%; Time: ' +
-        FormatDateTime('h"h "n"m "s"s"', Form1.StopTime - Form1.StartTime);
-      ProgressBar1.Hint := Label31.Caption;
+        FormatDateTime('h"h "n"m "s"s"', Form1.StopTime - Form1.StartTime) + '  ';
+      ProgressBar1.Hint := Trim(Label31.Caption);
+      Label31.BringToFront;
     end;
     tsMandelbrot:
     begin
@@ -4812,12 +4825,12 @@ begin
 
       StopTime := now;
       pct := (doneRows * 100.0) / totalRows;
-      Label31.Font.Color := clWhite -
-        ColorToRGB(MandelbrotImage.canvas.Pixels[10, 10]);
-      Label31.Caption := engineTag + 'Rendering Mandelbrot set: ' +
+      Label31.Font.Color := clWhite;
+      Label31.Caption := '  ' + engineTag + 'Rendering Mandelbrot set: ' +
         FloatToStrF(pct, ffNumber, 3, 2) + '%; Time: ' +
-        FormatDateTime('h"h "n"m "s"s"', Form1.StopTime - Form1.StartTime);
-      ProgressBar2.Hint := Label31.Caption;
+        FormatDateTime('h"h "n"m "s"s"', Form1.StopTime - Form1.StartTime) + '  ';
+      ProgressBar2.Hint := Trim(Label31.Caption);
+      Label31.BringToFront;
     end;
   end;
 end;
@@ -5831,9 +5844,8 @@ begin
 
   if (not Assigned(MiniMapBitmap)) or (MiniMapBitmap.Width <>
     MiniMapPaintBox.Width) or (MiniMapBitmap.Height <> MiniMapPaintBox.Height) or
-    (MiniMapLastPalette <> Form1.Pallette) or
-    (MiniMapLastPhase <> PaletteTrackBar.Position) or
-    (MiniMapLastDensity <> DensityTrackBar.Position) or
+    (MiniMapLastPalette <> Form1.Pallette) or (MiniMapLastPhase <>
+    PaletteTrackBar.Position) or (MiniMapLastDensity <> DensityTrackBar.Position) or
     (MiniMapLastFormula <> Formula.ItemIndex) then
     BuildMiniMapBitmap;
 
