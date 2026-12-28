@@ -101,15 +101,17 @@ type
     property LastError: string read fLastError;
     function UsesFP32Only(GPUIndex: integer): boolean;
 
-    function RenderMandelbrotGPU(GPUIndex: integer;
+    // FormulaType: 0 = Mandelbrot/Classic Julia, 1 = Burning Ship, 2 = Tricorn (Mandelbar)
+    function RenderMandelbrotGPU(GPUIndex, FormulaType: integer;
       Width, Height, MaxIter: integer; UsePerturb, UseDEM: boolean;
       startRe, startIm, stepRe, stepIm: double; const RefOrbit: array of single;
       MaxRefIter, SkipIter: integer;
       SkipARe, SkipAIm, SkipBRe, SkipBIm, SkipCRe, SkipCIm: double;
       var OutIter: array of int32; var OutSmooth, OutDEM: array of single): boolean;
 
-    function RenderJuliaGPU(GPUIndex: integer; Width, Height, MaxIter: integer;
-      UsePerturb, UseDEM: boolean; jcx, jcy, startRe, startIm, stepRe, stepIm: double;
+    function RenderJuliaGPU(GPUIndex, FormulaType: integer;
+      Width, Height, MaxIter: integer; UsePerturb, UseDEM: boolean;
+      jcx, jcy, startRe, startIm, stepRe, stepIm: double;
       const RefOrbit: array of single; MaxRefIter, SkipIter: integer;
       SkipARe, SkipAIm, SkipBRe, SkipBIm, SkipCRe, SkipCIm: double;
       var OutIter: array of int32; var OutSmooth, OutDEM: array of single): boolean;
@@ -137,17 +139,17 @@ const
     '  float t = distPixels / 0.65f;' + LineEnding + '  return t * t;' +
     LineEnding + '}' + LineEnding;
 
-  // Full 64-bit double kernel for discrete GPUs (sharp past 1e+18 all the way to 1e+60+)
+  // Full 64-bit double kernel for discrete GPUs
   OPENCL_KERNEL_FP64_SRC =
     '#pragma OPENCL EXTENSION cl_khr_fp64 : enable' + LineEnding +
     OPENCL_SHARED_HELPERS + '__kernel void mandelbrot_gpu(' +
     LineEnding + '  const int width, const int height, const int maxIter,' +
-    LineEnding + '  const int usePerturb, const int useDEM,' + LineEnding +
-    '  const double startRe, const double startIm,' + LineEnding +
-    '  const double stepRe, const double stepIm,' + LineEnding +
-    '  const double invScale, const double dScale,' + LineEnding +
-    '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,' +
-    LineEnding + '  const double skipARe, const double skipAIm,' +
+    LineEnding + '  const int usePerturb, const int useDEM, const int formulaType,' +
+    LineEnding + '  const double startRe, const double startIm,' +
+    LineEnding + '  const double stepRe, const double stepIm,' +
+    LineEnding + '  const double invScale, const double dScale,' +
+    LineEnding + '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,'
+    + LineEnding + '  const double skipARe, const double skipAIm,' +
     LineEnding + '  const double skipBRe, const double skipBIm,' +
     LineEnding + '  const double skipCRe, const double skipCIm,' +
     LineEnding + '  __global int* outIter, __global float* outSmooth, __global float* outDEM)'
@@ -157,24 +159,29 @@ const
     '  int idx = y * width + x;' + LineEnding +
     '  double cRe = startRe + (double)x * stepRe;' + LineEnding +
     '  double cIm = startIm + (double)y * stepIm;' + LineEnding +
-    '  outDEM[idx] = 1.0f;' + LineEnding + '  if (!usePerturb) {' +
-    LineEnding + '    double cy2 = cIm * cIm;' + LineEnding +
-    '    double dx = cRe + 1.0;' + LineEnding +
-    '    if (dx * dx + cy2 < 0.0625) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
+    '  outDEM[idx] = 1.0f;' + LineEnding +
+    '  if (!usePerturb || formulaType != 0) {' + LineEnding +
+    '    if (formulaType == 0) {' + LineEnding + '      double cy2 = cIm * cIm;' +
+    LineEnding + '      double dx = cRe + 1.0;' + LineEnding +
+    '      if (dx * dx + cy2 < 0.0625) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
     +
-    LineEnding + '    dx = cRe - 0.25;' + LineEnding +
-    '    double q = dx * dx + cy2;' + LineEnding +
-    '    if (q * (q + dx) < 0.25 * cy2) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
+    LineEnding + '      dx = cRe - 0.25;' + LineEnding +
+    '      double q = dx * dx + cy2;' + LineEnding +
+    '      if (q * (q + dx) < 0.25 * cy2) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
     +
-    LineEnding + '    double zx = 0.0, zy = 0.0, zx2 = 0.0, zy2 = 0.0, dzx = 0.0, dzy = 0.0;'
-    + LineEnding + '    int iter = 0;' + LineEnding +
+    LineEnding + '    }' + LineEnding +
+    '    double zx = 0.0, zy = 0.0, zx2 = 0.0, zy2 = 0.0, dzx = 0.0, dzy = 0.0;' +
+    LineEnding + '    int iter = 0;' + LineEnding +
     '    while (iter < maxIter && (zx2 + zy2) < 256.0) {' + LineEnding +
-    '      if (useDEM) {' + LineEnding +
-    '        double tmpD = 2.0 * (zx * dzx - zy * dzy) + 1.0;' +
-    LineEnding + '        dzy = 2.0 * (zx * dzy + zy * dzx);' +
+    '      double ax = (formulaType == 1) ? fabs(zx) : zx;' +
+    LineEnding + '      double ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);'
+    +
+    LineEnding + '      if (useDEM) {' + LineEnding +
+    '        double tmpD = 2.0 * (ax * dzx - ay * dzy) + 1.0;' +
+    LineEnding + '        dzy = 2.0 * (ax * dzy + ay * dzx);' +
     LineEnding + '        dzx = tmpD;' + LineEnding + '      }' +
-    LineEnding + '      zy = 2.0 * zx * zy + cIm;' + LineEnding +
-    '      zx = zx2 - zy2 + cRe;' + LineEnding +
+    LineEnding + '      zy = 2.0 * ax * ay + cIm;' + LineEnding +
+    '      zx = ax * ax - ay * ay + cRe;' + LineEnding +
     '      zx2 = zx * zx; zy2 = zy * zy;' + LineEnding + '      iter++;' +
     LineEnding + '    }' + LineEnding + '    outIter[idx] = iter;' +
     LineEnding + '    outSmooth[idx] = compute_smooth(iter, maxIter, (float)(zx2 + zy2));'
@@ -238,8 +245,8 @@ const
     '  outIter[idx] = maxIter;' + LineEnding + '  outSmooth[idx] = (float)maxIter;' +
     LineEnding + '}' + LineEnding + '__kernel void julia_gpu(' +
     LineEnding + '  const int width, const int height, const int maxIter,' +
-    LineEnding + '  const int usePerturb, const int useDEM,' + LineEnding +
-    '  const double jcx, const double jcy,' + LineEnding +
+    LineEnding + '  const int usePerturb, const int useDEM, const int formulaType,' +
+    LineEnding + '  const double jcx, const double jcy,' + LineEnding +
     '  const double startRe, const double startIm,' + LineEnding +
     '  const double stepRe, const double stepIm,' + LineEnding +
     '  const double invScale, const double dScale,' + LineEnding +
@@ -254,16 +261,20 @@ const
     '  int idx = y * width + x;' + LineEnding +
     '  double z0Re = startRe + (double)x * stepRe;' + LineEnding +
     '  double z0Im = startIm + (double)y * stepIm;' + LineEnding +
-    '  outDEM[idx] = 1.0f;' + LineEnding + '  if (!usePerturb) {' +
-    LineEnding + '    double zx = z0Re, zy = z0Im, dzx = 1.0, dzy = 0.0;' +
-    LineEnding + '    int iter = 0;' + LineEnding +
+    '  outDEM[idx] = 1.0f;' + LineEnding +
+    '  if (!usePerturb || formulaType != 0) {' + LineEnding +
+    '    double zx = z0Re, zy = z0Im, dzx = 1.0, dzy = 0.0;' + LineEnding +
+    '    int iter = 0;' + LineEnding +
     '    while (iter < maxIter && (zx * zx + zy * zy) < 256.0) {' +
+    LineEnding + '      double ax = (formulaType == 1) ? fabs(zx) : zx;' +
+    LineEnding + '      double ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);'
+    +
     LineEnding + '      if (useDEM) {' + LineEnding +
-    '        double tmpD = 2.0 * (zx * dzx - zy * dzy);' + LineEnding +
-    '        dzy = 2.0 * (zx * dzy + zy * dzx);' + LineEnding +
+    '        double tmpD = 2.0 * (ax * dzx - ay * dzy);' + LineEnding +
+    '        dzy = 2.0 * (ax * dzy + ay * dzx);' + LineEnding +
     '        dzx = tmpD;' + LineEnding + '      }' + LineEnding +
-    '      double tmp = zx * zx - zy * zy + jcx;' + LineEnding +
-    '      zy = 2.0 * zx * zy + jcy;' + LineEnding + '      zx = tmp;' +
+    '      double tmp = ax * ax - ay * ay + jcx;' + LineEnding +
+    '      zy = 2.0 * ax * ay + jcy;' + LineEnding + '      zx = tmp;' +
     LineEnding + '      iter++;' + LineEnding + '    }' + LineEnding +
     '    outIter[idx] = iter;' + LineEnding +
     '    outSmooth[idx] = compute_smooth(iter, maxIter, (float)(zx * zx + zy * zy));' +
@@ -273,9 +284,9 @@ const
   OPENCL_KERNEL_FP32_SRC =
     OPENCL_SHARED_HELPERS + '__kernel void mandelbrot_gpu(' +
     LineEnding + '  const int width, const int height, const int maxIter,' +
-    LineEnding + '  const int usePerturb, const int useDEM,' + LineEnding +
-    '  const float startRe, const float startIm,' + LineEnding +
-    '  const float stepRe, const float stepIm,' + LineEnding +
+    LineEnding + '  const int usePerturb, const int useDEM, const int formulaType,' +
+    LineEnding + '  const float startRe, const float startIm,' +
+    LineEnding + '  const float stepRe, const float stepIm,' + LineEnding +
     '  const float invScale, const float fScale,' + LineEnding +
     '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,' +
     LineEnding + '  const float skipARe, const float skipAIm,' +
@@ -288,33 +299,37 @@ const
     '  int idx = y * width + x;' + LineEnding +
     '  float cRe = startRe + (float)x * stepRe;' + LineEnding +
     '  float cIm = startIm + (float)y * stepIm;' + LineEnding +
-    '  outDEM[idx] = 1.0f;' + LineEnding + '  float cy2 = cIm * cIm;' +
-    LineEnding + '  float dx = cRe + 1.0f;' + LineEnding +
-    '  if (dx * dx + cy2 < 0.0625f) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
+    '  outDEM[idx] = 1.0f;' + LineEnding + '  if (formulaType == 0) {' +
+    LineEnding + '    float cy2 = cIm * cIm;' + LineEnding +
+    '    float dx = cRe + 1.0f;' + LineEnding +
+    '    if (dx * dx + cy2 < 0.0625f) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
     +
-    LineEnding + '  dx = cRe - 0.25f;' + LineEnding + '  float q = dx * dx + cy2;' +
-    LineEnding +
-    '  if (q * (q + dx) < 0.25f * cy2) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
+    LineEnding + '    dx = cRe - 0.25f;' + LineEnding +
+    '    float q = dx * dx + cy2;' + LineEnding +
+    '    if (q * (q + dx) < 0.25f * cy2) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
     +
-    LineEnding + '  float zx = 0.0f, zy = 0.0f, zx2 = 0.0f, zy2 = 0.0f, dzx = 0.0f, dzy = 0.0f;'
-    + LineEnding + '  int iter = 0;' + LineEnding +
+    LineEnding + '  }' + LineEnding +
+    '  float zx = 0.0f, zy = 0.0f, zx2 = 0.0f, zy2 = 0.0f, dzx = 0.0f, dzy = 0.0f;' +
+    LineEnding + '  int iter = 0;' + LineEnding +
     '  while (iter < maxIter && (zx2 + zy2) < 256.0f) {' + LineEnding +
-    '    if (useDEM) {' + LineEnding +
-    '      float tmpD = 2.0f * (zx * dzx - zy * dzy) + 1.0f;' +
-    LineEnding + '      dzy = 2.0f * (zx * dzy + zy * dzx);' + LineEnding +
+    '    float ax = (formulaType == 1) ? fabs(zx) : zx;' + LineEnding +
+    '    float ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);' +
+    LineEnding + '    if (useDEM) {' + LineEnding +
+    '      float tmpD = 2.0f * (ax * dzx - ay * dzy) + 1.0f;' +
+    LineEnding + '      dzy = 2.0f * (ax * dzy + ay * dzx);' + LineEnding +
     '      dzx = tmpD;' + LineEnding + '    }' + LineEnding +
-    '    zy = 2.0f * zx * zy + cIm;' + LineEnding + '    zx = zx2 - zy2 + cRe;' +
-    LineEnding + '    zx2 = zx * zx; zy2 = zy * zy;' + LineEnding +
-    '    iter++;' + LineEnding + '  }' + LineEnding +
-    '  outIter[idx] = iter;' + LineEnding +
-    '  outSmooth[idx] = compute_smooth(iter, maxIter, zx2 + zy2);' +
+    '    zy = 2.0f * ax * ay + cIm;' + LineEnding +
+    '    zx = ax * ax - ay * ay + cRe;' + LineEnding +
+    '    zx2 = zx * zx; zy2 = zy * zy;' + LineEnding + '    iter++;' +
+    LineEnding + '  }' + LineEnding + '  outIter[idx] = iter;' +
+    LineEnding + '  outSmooth[idx] = compute_smooth(iter, maxIter, zx2 + zy2);' +
     LineEnding +
     '  if (useDEM && iter < maxIter) outDEM[idx] = compute_dem(zx2 + zy2, dzx * dzx + dzy * dzy, fabs(stepRe));'
     +
     LineEnding + '}' + LineEnding + '__kernel void julia_gpu(' +
     LineEnding + '  const int width, const int height, const int maxIter,' +
-    LineEnding + '  const int usePerturb, const int useDEM,' + LineEnding +
-    '  const float jcx, const float jcy,' + LineEnding +
+    LineEnding + '  const int usePerturb, const int useDEM, const int formulaType,' +
+    LineEnding + '  const float jcx, const float jcy,' + LineEnding +
     '  const float startRe, const float startIm,' + LineEnding +
     '  const float stepRe, const float stepIm,' + LineEnding +
     '  const float invScale, const float fScale,' + LineEnding +
@@ -332,12 +347,14 @@ const
     '  outDEM[idx] = 1.0f;' + LineEnding + '  float dzx = 1.0f, dzy = 0.0f;' +
     LineEnding + '  int iter = 0;' + LineEnding +
     '  while (iter < maxIter && (zx * zx + zy * zy) < 256.0f) {' +
-    LineEnding + '    if (useDEM) {' + LineEnding +
-    '      float tmpD = 2.0f * (zx * dzx - zy * dzy);' + LineEnding +
-    '      dzy = 2.0f * (zx * dzy + zy * dzx);' + LineEnding +
+    LineEnding + '    float ax = (formulaType == 1) ? fabs(zx) : zx;' +
+    LineEnding + '    float ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);'
+    + LineEnding + '    if (useDEM) {' + LineEnding +
+    '      float tmpD = 2.0f * (ax * dzx - ay * dzy);' + LineEnding +
+    '      dzy = 2.0f * (ax * dzy + ay * dzx);' + LineEnding +
     '      dzx = tmpD;' + LineEnding + '    }' + LineEnding +
-    '    float tmp = zx * zx - zy * zy + jcx;' + LineEnding +
-    '    zy = 2.0f * zx * zy + jcy;' + LineEnding + '    zx = tmp;' +
+    '    float tmp = ax * ax - ay * ay + jcx;' + LineEnding +
+    '    zy = 2.0f * ax * ay + jcy;' + LineEnding + '    zx = tmp;' +
     LineEnding + '    iter++;' + LineEnding + '  }' + LineEnding +
     '  outIter[idx] = iter;' + LineEnding +
     '  outSmooth[idx] = compute_smooth(iter, maxIter, zx * zx + zy * zy);' +
@@ -401,6 +418,8 @@ begin
   fAvailable := False;
   SetLength(fGPUs, 0);
   fLastError := 'OpenCL library not found';
+  numPlatforms := 0;
+  numDevices := 0;
   {$IFDEF WINDOWS}
     libName := 'OpenCL.dll';
   {$ELSE}
@@ -553,7 +572,7 @@ begin
   inherited Destroy;
 end;
 
-function TOpenCLFractalEngine.RenderMandelbrotGPU(GPUIndex: integer;
+function TOpenCLFractalEngine.RenderMandelbrotGPU(GPUIndex, FormulaType: integer;
   Width, Height, MaxIter: integer; UsePerturb, UseDEM: boolean;
   startRe, startIm, stepRe, stepIm: double; const RefOrbit: array of single;
   MaxRefIter, SkipIter: integer;
@@ -572,7 +591,7 @@ var
   err: Tcl_int;
   globalWork: array[0..1] of Tsize_t;
   totalPixels: SizeInt;
-  pFlag, dFlag: int32;
+  pFlag, dFlag, fType: int32;
   scaleD, invScaleD, sliceStartImD: double;
   fScale, fInvScale, fStartRe, fSliceStartIm, fStepRe, fStepIm: single;
   fSkipARe, fSkipAIm, fSkipBRe, fSkipBIm, fSkipCRe, fSkipCIm: single;
@@ -599,7 +618,8 @@ begin
   for g := firstG to lastG do
     Inc(totalCU, fGPUs[g].ComputeUnits);
   if totalCU < 1 then totalCU := numActive;
-  if UsePerturb then
+  fType := FormulaType;
+  if UsePerturb and (fType = 0) then
   begin
     pFlag := 1;
     scaleD := Abs(stepRe) * Width;
@@ -648,11 +668,11 @@ begin
     Inc(curRow, sliceH);
     slicePixels := Width * sliceH;
     sliceStartImD := startIm + jobs[g].StartRow * stepIm;
-    if UsePerturb then
+    if pFlag = 1 then
       fSliceStartIm := ClampToSingle(sliceStartImD * invScaleD)
     else
       fSliceStartIm := single(sliceStartImD);
-    if UsePerturb and (Length(RefOrbit) >= 2) then
+    if (pFlag = 1) and (Length(RefOrbit) >= 2) then
       jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
         CL_MEM_COPY_HOST_PTR, Length(RefOrbit) * SizeOf(single), @RefOrbit[0], @err)
     else
@@ -671,45 +691,46 @@ begin
     clSetKernelArg(jobs[g].GPU.KernelMandel, 2, SizeOf(int32), @MaxIter);
     clSetKernelArg(jobs[g].GPU.KernelMandel, 3, SizeOf(int32), @pFlag);
     clSetKernelArg(jobs[g].GPU.KernelMandel, 4, SizeOf(int32), @dFlag);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 5, SizeOf(int32), @fType);
     if jobs[g].GPU.SupportsFP64 then
     begin
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 5, SizeOf(double), @startRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 6, SizeOf(double), @sliceStartImD);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 7, SizeOf(double), @stepRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 8, SizeOf(double), @stepIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 9, SizeOf(double), @invScaleD);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 10, SizeOf(double), @scaleD);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 11, SizeOf(Tcl_mem), @jobs[g].bufRef);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 12, SizeOf(int32), @MaxRefIter);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 13, SizeOf(int32), @SkipIter);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 14, SizeOf(double), @SkipARe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 15, SizeOf(double), @SkipAIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 16, SizeOf(double), @SkipBRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 17, SizeOf(double), @SkipBIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 18, SizeOf(double), @SkipCRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 19, SizeOf(double), @SkipCIm);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 6, SizeOf(double), @startRe);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 7, SizeOf(double), @sliceStartImD);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 8, SizeOf(double), @stepRe);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 9, SizeOf(double), @stepIm);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 10, SizeOf(double), @invScaleD);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 11, SizeOf(double), @scaleD);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 12, SizeOf(Tcl_mem), @jobs[g].bufRef);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 13, SizeOf(int32), @MaxRefIter);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 14, SizeOf(int32), @SkipIter);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 15, SizeOf(double), @SkipARe);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 16, SizeOf(double), @SkipAIm);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 17, SizeOf(double), @SkipBRe);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 18, SizeOf(double), @SkipBIm);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 19, SizeOf(double), @SkipCRe);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 20, SizeOf(double), @SkipCIm);
     end
     else
     begin
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 5, SizeOf(single), @fStartRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 6, SizeOf(single), @fSliceStartIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 7, SizeOf(single), @fStepRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 8, SizeOf(single), @fStepIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 9, SizeOf(single), @fInvScale);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 10, SizeOf(single), @fScale);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 11, SizeOf(Tcl_mem), @jobs[g].bufRef);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 12, SizeOf(int32), @MaxRefIter);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 13, SizeOf(int32), @SkipIter);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 14, SizeOf(single), @fSkipARe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 15, SizeOf(single), @fSkipAIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 16, SizeOf(single), @fSkipBRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 17, SizeOf(single), @fSkipBIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 18, SizeOf(single), @fSkipCRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 19, SizeOf(single), @fSkipCIm);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 6, SizeOf(single), @fStartRe);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 7, SizeOf(single), @fSliceStartIm);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 8, SizeOf(single), @fStepRe);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 9, SizeOf(single), @fStepIm);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 10, SizeOf(single), @fInvScale);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 11, SizeOf(single), @fScale);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 12, SizeOf(Tcl_mem), @jobs[g].bufRef);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 13, SizeOf(int32), @MaxRefIter);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 14, SizeOf(int32), @SkipIter);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 15, SizeOf(single), @fSkipARe);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 16, SizeOf(single), @fSkipAIm);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 17, SizeOf(single), @fSkipBRe);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 18, SizeOf(single), @fSkipBIm);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 19, SizeOf(single), @fSkipCRe);
+      clSetKernelArg(jobs[g].GPU.KernelMandel, 20, SizeOf(single), @fSkipCIm);
     end;
-    clSetKernelArg(jobs[g].GPU.KernelMandel, 20, SizeOf(Tcl_mem), @jobs[g].bufIter);
-    clSetKernelArg(jobs[g].GPU.KernelMandel, 21, SizeOf(Tcl_mem), @jobs[g].bufSmooth);
-    clSetKernelArg(jobs[g].GPU.KernelMandel, 22, SizeOf(Tcl_mem), @jobs[g].bufDEM);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 21, SizeOf(Tcl_mem), @jobs[g].bufIter);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 22, SizeOf(Tcl_mem), @jobs[g].bufSmooth);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 23, SizeOf(Tcl_mem), @jobs[g].bufDEM);
     globalWork[0] := Width;
     globalWork[1] := sliceH;
     clEnqueueNDRangeKernel(jobs[g].GPU.Queue, jobs[g].GPU.KernelMandel,
@@ -741,7 +762,7 @@ begin
   end;
 end;
 
-function TOpenCLFractalEngine.RenderJuliaGPU(GPUIndex: integer;
+function TOpenCLFractalEngine.RenderJuliaGPU(GPUIndex, FormulaType: integer;
   Width, Height, MaxIter: integer; UsePerturb, UseDEM: boolean;
   jcx, jcy, startRe, startIm, stepRe, stepIm: double;
   const RefOrbit: array of single; MaxRefIter, SkipIter: integer;
@@ -760,7 +781,7 @@ var
   err: Tcl_int;
   globalWork: array[0..1] of Tsize_t;
   totalPixels: SizeInt;
-  pFlag, dFlag: int32;
+  pFlag, dFlag, fType: int32;
   scaleD, invScaleD, sliceStartImD: double;
   fJcx, fJcy, fScale, fInvScale, fStartRe, fSliceStartIm, fStepRe, fStepIm: single;
   fSkipARe, fSkipAIm, fSkipBRe, fSkipBIm, fSkipCRe, fSkipCIm: single;
@@ -787,7 +808,8 @@ begin
   for g := firstG to lastG do
     Inc(totalCU, fGPUs[g].ComputeUnits);
   if totalCU < 1 then totalCU := numActive;
-  if UsePerturb then
+  fType := FormulaType;
+  if UsePerturb and (fType = 0) then
   begin
     pFlag := 1;
     scaleD := Abs(stepRe) * Width;
@@ -838,11 +860,11 @@ begin
     Inc(curRow, sliceH);
     slicePixels := Width * sliceH;
     sliceStartImD := startIm + jobs[g].StartRow * stepIm;
-    if UsePerturb then
+    if pFlag = 1 then
       fSliceStartIm := ClampToSingle(sliceStartImD * invScaleD)
     else
       fSliceStartIm := single(sliceStartImD);
-    if UsePerturb and (Length(RefOrbit) >= 2) then
+    if (pFlag = 1) and (Length(RefOrbit) >= 2) then
       jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
         CL_MEM_COPY_HOST_PTR, Length(RefOrbit) * SizeOf(single), @RefOrbit[0], @err)
     else
@@ -861,50 +883,50 @@ begin
     clSetKernelArg(jobs[g].GPU.KernelJulia, 2, SizeOf(int32), @MaxIter);
     clSetKernelArg(jobs[g].GPU.KernelJulia, 3, SizeOf(int32), @pFlag);
     clSetKernelArg(jobs[g].GPU.KernelJulia, 4, SizeOf(int32), @dFlag);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 5, SizeOf(int32), @fType);
     if jobs[g].GPU.SupportsFP64 then
     begin
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 5, SizeOf(double), @jcx);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 6, SizeOf(double), @jcy);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 7, SizeOf(double), @startRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 8, SizeOf(double), @sliceStartImD);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 9, SizeOf(double), @stepRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 10, SizeOf(double), @stepIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 11, SizeOf(double), @invScaleD);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 12, SizeOf(double), @scaleD);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 13, SizeOf(Tcl_mem), @jobs[g].bufRef);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 14, SizeOf(int32), @MaxRefIter);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 15, SizeOf(int32), @SkipIter);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 16, SizeOf(double), @SkipARe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 17, SizeOf(double), @SkipAIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 18, SizeOf(double), @SkipBRe);
-      clSetKernelArg(
-        jobs[g].GPU.KernelJulia, 19, SizeOf(double), @SkipBIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 20, SizeOf(double), @SkipCRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 21, SizeOf(double), @SkipCIm);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 6, SizeOf(double), @jcx);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 7, SizeOf(double), @jcy);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 8, SizeOf(double), @startRe);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 9, SizeOf(double), @sliceStartImD);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 10, SizeOf(double), @stepRe);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 11, SizeOf(double), @stepIm);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 12, SizeOf(double), @invScaleD);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 13, SizeOf(double), @scaleD);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 14, SizeOf(Tcl_mem), @jobs[g].bufRef);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 15, SizeOf(int32), @MaxRefIter);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 16, SizeOf(int32), @SkipIter);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 17, SizeOf(double), @SkipARe);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 18, SizeOf(double), @SkipAIm);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 19, SizeOf(double), @SkipBRe);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 20, SizeOf(double), @SkipBIm);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 21, SizeOf(double), @SkipCRe);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 22, SizeOf(double), @SkipCIm);
     end
     else
     begin
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 5, SizeOf(single), @fJcx);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 6, SizeOf(single), @fJcy);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 7, SizeOf(single), @fStartRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 8, SizeOf(single), @fSliceStartIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 9, SizeOf(single), @fStepRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 10, SizeOf(single), @fStepIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 11, SizeOf(single), @fInvScale);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 12, SizeOf(single), @fScale);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 13, SizeOf(Tcl_mem), @jobs[g].bufRef);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 14, SizeOf(int32), @MaxRefIter);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 15, SizeOf(int32), @SkipIter);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 16, SizeOf(single), @fSkipARe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 17, SizeOf(single), @fSkipAIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 18, SizeOf(single), @fSkipBRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 19, SizeOf(single), @fSkipBIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 20, SizeOf(single), @fSkipCRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 21, SizeOf(single), @fSkipCIm);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 6, SizeOf(single), @fJcx);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 7, SizeOf(single), @fJcy);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 8, SizeOf(single), @fStartRe);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 9, SizeOf(single), @fSliceStartIm);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 10, SizeOf(single), @fStepRe);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 11, SizeOf(single), @fStepIm);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 12, SizeOf(single), @fInvScale);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 13, SizeOf(single), @fScale);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 14, SizeOf(Tcl_mem), @jobs[g].bufRef);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 15, SizeOf(int32), @MaxRefIter);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 16, SizeOf(int32), @SkipIter);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 17, SizeOf(single), @fSkipARe);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 18, SizeOf(single), @fSkipAIm);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 19, SizeOf(single), @fSkipBRe);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 20, SizeOf(single), @fSkipBIm);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 21, SizeOf(single), @fSkipCRe);
+      clSetKernelArg(jobs[g].GPU.KernelJulia, 22, SizeOf(single), @fSkipCIm);
     end;
-    clSetKernelArg(jobs[g].GPU.KernelJulia, 22, SizeOf(Tcl_mem), @jobs[g].bufIter);
-    clSetKernelArg(jobs[g].GPU.KernelJulia, 23, SizeOf(Tcl_mem), @jobs[g].bufSmooth);
-    clSetKernelArg(jobs[g].GPU.KernelJulia, 24, SizeOf(Tcl_mem), @jobs[g].bufDEM);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 23, SizeOf(Tcl_mem), @jobs[g].bufIter);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 24, SizeOf(Tcl_mem), @jobs[g].bufSmooth);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 25, SizeOf(Tcl_mem), @jobs[g].bufDEM);
     globalWork[0] := Width;
     globalWork[1] := sliceH;
     clEnqueueNDRangeKernel(jobs[g].GPU.Queue, jobs[g].GPU.KernelJulia,
