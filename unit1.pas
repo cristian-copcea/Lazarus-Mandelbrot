@@ -421,6 +421,11 @@ type
     FFmpegSearching: boolean;
     FFmpegDownloadThread: TFFmpegDownloadThread;
     FFmpegDownloadStatus: string;
+    SavedBookmarkFiles: TStringList;
+    BuiltinPresetCount: integer;
+
+    procedure PopulateSavedBookmarks;
+    procedure ApplyBookmarkFromFile(const FileName: string; ResetPresetIndex: boolean);
 
     procedure OnFFmpegDownloadProgress(const AStatus: string);
     procedure OnFFmpegDownloadFinished(ASuccess: boolean; const APath, AError: string);
@@ -669,6 +674,7 @@ begin
   if not fForceTerminate then
     Synchronize(@NotifyFinished);
 end;
+
 constructor TFFmpegDownloadThread.Create;
 begin
   inherited Create(True);
@@ -698,7 +704,7 @@ begin
 end;
 
 procedure TFFmpegDownloadThread.OnHttpDataReceived(Sender: TObject;
-  const ContentLength, CurrentPos: Int64);
+  const ContentLength, CurrentPos: int64);
 var
   pct: double;
 begin
@@ -717,8 +723,7 @@ end;
 
 procedure TFFmpegDownloadThread.Execute;
 const
-  FFMPEG_WIN_URL = 'https://gyan.dev';
-
+  FFMPEG_WIN_URL = 'www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip';
 var
   appDir, tempDir, zipFile, targetExe, extractedExe: string;
   HTTP: TFPHTTPClient;
@@ -850,7 +855,8 @@ begin
     DeleteDirectory(tempDir, False);
   end;
   {$ELSE}
-  fErrorMsg := 'Automatic binary download is supported on Windows. On Linux, install ffmpeg via your package manager.';
+  fErrorMsg :=
+    'Automatic binary download is supported on Windows. On Linux, install ffmpeg via your package manager.';
   {$ENDIF}
 
   if not fForceTerminate then
@@ -933,9 +939,9 @@ begin
 
     SyncVideoSaveDialogFilter;
     MessageBox(0,
-      PChar('FFmpeg was downloaded, extracted, and verified in:' + LineEnding +
-            FFmpegPath + LineEnding + LineEnding +
-            'Matroska (.mkv) video export is now enabled!'),
+      PChar('FFmpeg was downloaded, extracted, and verified in:' +
+      LineEnding + FFmpegPath + LineEnding + LineEnding +
+      'Matroska (.mkv) video export is now enabled!'),
       PChar('FFmpeg Ready'), MB_ICONINFORMATION);
   end
   else
@@ -1446,19 +1452,20 @@ begin
   FS := DefaultFormatSettings;
   FS.DecimalSeparator := '.';
   Ini.WriteString(Section, KeyPrefix + '_x0', FloatToStrF(Val.x0,
-    ffExponent, 17, 2, FS));
+    ffExponent, 18, 2, FS));
   Ini.WriteString(Section, KeyPrefix + '_x1', FloatToStrF(Val.x1,
-    ffExponent, 17, 2, FS));
+    ffExponent, 18, 2, FS));
   Ini.WriteString(Section, KeyPrefix + '_x2', FloatToStrF(Val.x2,
-    ffExponent, 17, 2, FS));
+    ffExponent, 18, 2, FS));
   Ini.WriteString(Section, KeyPrefix + '_x3', FloatToStrF(Val.x3,
-    ffExponent, 17, 2, FS));
+    ffExponent, 18, 2, FS));
 end;
 
 function LoadQDFromIni(Ini: TIniFile; const Section, KeyPrefix: string;
   const DefaultVal: TQDouble): TQDouble;
 var
   FS: TFormatSettings;
+  c4: double;
 begin
   FS := DefaultFormatSettings;
   FS.DecimalSeparator := '.';
@@ -1470,6 +1477,8 @@ begin
     DefaultVal.x2, FS);
   Result.x3 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x3', ''),
     DefaultVal.x3, FS);
+  c4 := 0.0;
+  QDRenorm(Result.x0, Result.x1, Result.x2, Result.x3, c4);
 end;
 
 
@@ -1791,12 +1800,11 @@ begin
 
       if n >= 4 then
       begin
-        if (Abs(nextC.re) < 1e150) and (Abs(nextC.im) < 1e150) and
-          (Abs(nextB.re) < 1e150) and (Abs(nextB.im) < 1e150) then
+        if (CMag2(nextA) < 1e24) and (CMag2(nextB) < 1e48) and (CMag2(nextC) < 1e72) then
         begin
           magA := Sqrt(CMag2(nextA)) * maxDeltaR;
           magC := Sqrt(CMag2(nextC)) * maxDeltaR3;
-          if (magA > 0.0) and (magC < magA * 1e-4) and (magA < 0.1) then
+          if (magA > 0.0) and (magC < magA * 1e-6) and (magA < 1e-3) then
           begin
             A := nextA;
             B := nextB;
@@ -2402,13 +2410,12 @@ begin
 
       if n >= 4 then
       begin
-        if (Abs(nextC.re) < 1e150) and (Abs(nextC.im) < 1e150) and
-          (Abs(nextB.re) < 1e150) and (Abs(nextB.im) < 1e150) then
+        if (CMag2(nextA) < 1e24) and (CMag2(nextB) < 1e48) and (CMag2(nextC) < 1e72) then
         begin
           magA := Sqrt(CMag2(nextA)) * maxDeltaR;
           magC := Sqrt(CMag2(nextC)) * maxDeltaR3;
-          if (magA > 0.0) and (magC < magA * 1e-4) and (magA < 0.1) then
-          begin
+          if (magA > 0.0) and (magC < magA * 1e-6) and (magA < 1e-3) then
+         begin
             A := nextA;
             B := nextB;
             C := nextC;
@@ -2771,13 +2778,177 @@ begin
   BitBtn2Click(nil);
 end;
 
+procedure TForm1.PopulateSavedBookmarks;
+var
+  SR: TSearchRec;
+  SearchDirs: TStringList;
+  d, idx: integer;
+  dirPath, fullPath, dispName: string;
+begin
+  if not Assigned(SavedBookmarkFiles) then
+  begin
+    SavedBookmarkFiles := TStringList.Create;
+    SavedBookmarkFiles.Duplicates := dupIgnore;
+    SavedBookmarkFiles.CaseSensitive :=
+    {$IFDEF WINDOWS}
+False
+      {$ELSE}
+      True
+    {$ENDIF}
+    ;
+  end;
+
+  if BuiltinPresetCount <= 0 then
+    BuiltinPresetCount := PresetComboBox.Items.Count;
+
+  // Trim any previously added "Saved ..." items before rebuilding
+  while PresetComboBox.Items.Count > BuiltinPresetCount do
+    PresetComboBox.Items.Delete(PresetComboBox.Items.Count - 1);
+  SavedBookmarkFiles.Clear;
+
+  SearchDirs := TStringList.Create;
+  try
+    SearchDirs.Duplicates := dupIgnore;
+    SearchDirs.CaseSensitive :=
+    {$IFDEF WINDOWS}
+False
+      {$ELSE}
+      True
+    {$ENDIF}
+    ;
+    SearchDirs.Add(IncludeTrailingPathDelimiter(ExtractFilePath(Application.ExeName)));
+    SearchDirs.Add(IncludeTrailingPathDelimiter(GetCurrentDir));
+    if BookmarkOpenDialog.InitialDir <> '' then
+      SearchDirs.Add(IncludeTrailingPathDelimiter(BookmarkOpenDialog.InitialDir));
+
+    for d := 0 to SearchDirs.Count - 1 do
+    begin
+      dirPath := SearchDirs[d];
+      if not DirectoryExists(dirPath) then Continue;
+
+      if FindFirst(dirPath + '*.fbm', faAnyFile and not faDirectory, SR) = 0 then
+      begin
+        try
+          repeat
+            fullPath := dirPath + SR.Name;
+            if SavedBookmarkFiles.IndexOf(fullPath) < 0 then
+            begin
+              SavedBookmarkFiles.Add(fullPath);
+              dispName := ChangeFileExt(SR.Name, '');
+              PresetComboBox.Items.Add('Saved ' + dispName);
+            end;
+          until FindNext(SR) <> 0;
+        finally
+          FindClose(SR);
+        end;
+      end;
+    end;
+  finally
+    SearchDirs.Free;
+  end;
+
+  // Keep valid selection if currently on a saved bookmark
+  idx := PresetComboBox.ItemIndex;
+  if idx >= PresetComboBox.Items.Count then
+    PresetComboBox.ItemIndex := 0;
+end;
+
+procedure TForm1.ApplyBookmarkFromFile(const FileName: string;
+  ResetPresetIndex: boolean);
+var
+  Ini: TIniFile;
+  FS: TFormatSettings;
+  fType, formIdx: integer;
+begin
+  if (FileName = '') or (not FileExists(FileName)) then Exit;
+
+  FS := DefaultFormatSettings;
+  Ini := TIniFile.Create(FileName);
+  try
+    fType := Ini.ReadInteger('General', 'FractalType', 0);
+    formIdx := Ini.ReadInteger('General', 'FormulaType', 0);
+    Formula.ItemIndex := EnsureRange(formIdx, 0, Formula.Items.Count - 1);
+    Edit1.Text := IntToStr(Ini.ReadInteger('General', 'MaxIterations', 200));
+    RadioGroup2.ItemIndex := Ini.ReadInteger('General', 'Palette', 0);
+    PaletteTrackBar.Position := Ini.ReadInteger('General', 'PhaseOffset', 0);
+    DensityTrackBar.Position :=
+      Ini.ReadInteger('General', 'DensityPos', DensityTrackBar.Position);
+    SmoothColorCheckBox.Checked := Ini.ReadBool('General', 'SmoothColor', True);
+    MSSAACheckBox.Checked := Ini.ReadBool('General', 'MandelSSAA', False);
+    JSSAACheckBox1.Checked := Ini.ReadBool('General', 'JuliaSSAA', False);
+    DEMCheckBox.Checked := Ini.ReadBool('General', 'DEM', False);
+    FilamentColor.R := byte(Ini.ReadInteger('General', 'FilamentR', 255));
+    FilamentColor.G := byte(Ini.ReadInteger('General', 'FilamentG', 20));
+    FilamentColor.B := byte(Ini.ReadInteger('General', 'FilamentB', 30));
+    UpdateFilamentColorSwatch;
+
+    cxminabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cxmin', QDFromDouble(-2.01));
+    cxmaxabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cxmax', QDFromDouble(2.01));
+    cyminabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cymin', QDFromDouble(-2.01));
+    cymaxabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cymax', QDFromDouble(2.01));
+    cxmin := cxminabs;
+    cxmax := cxmaxabs;
+    cymin := cyminabs;
+    cymax := cymaxabs;
+    MZoom := StrToFloatDef(Ini.ReadString('Mandelbrot', 'MZoom', '1.0'), 1.0, FS);
+
+    jcx := LoadQDFromIni(Ini, 'Julia', 'jcx', QDFromDouble(-0.7));
+    jcy := LoadQDFromIni(Ini, 'Julia', 'jcy', QDFromDouble(0.27015));
+    zoom := LoadQDFromIni(Ini, 'Julia', 'zoom', QDFromDouble(1.0));
+    moveX := LoadQDFromIni(Ini, 'Julia', 'moveX', QDFromDouble(0.0));
+    moveY := LoadQDFromIni(Ini, 'Julia', 'moveY', QDFromDouble(0.0));
+    JuliaSync := Ini.ReadBool('Julia', 'JuliaSync', False);
+
+    if fType = 1 then
+    begin
+      RadioGroup1.ItemIndex := 1;
+      MandelbrotImage.Hide;
+      JuliaImage.Show;
+      ixmax := JuliaImage.Width;
+      iymax := JuliaImage.Height;
+    end
+    else
+    begin
+      RadioGroup1.ItemIndex := 0;
+      JuliaImage.Hide;
+      MandelbrotImage.Show;
+      ixmax := MandelbrotImage.Width;
+      iymax := MandelbrotImage.Height;
+    end;
+
+    if RadioGroup2.ItemIndex >= 0 then
+      Form1.Pallette := RadioGroup2.ItemIndex + 1;
+
+    if ResetPresetIndex then
+      PresetComboBox.ItemIndex := 0;
+
+    UpdateInfo();
+    PushZoomHistory;
+    BitBtn2Click(nil);
+  finally
+    Ini.Free;
+  end;
+end;
+
 procedure TForm1.PresetComboBoxChange(Sender: TObject);
 var
   cxCenter, cyCenter, halfSpan: TQDouble;
+  savedIdx: integer;
 begin
   if (not ThreadsDone) or (PresetComboBox.ItemIndex <= 0) then Exit;
 
+  if PresetComboBox.ItemIndex >= BuiltinPresetCount then
+  begin
+    savedIdx := PresetComboBox.ItemIndex - BuiltinPresetCount;
+    if Assigned(SavedBookmarkFiles) and (savedIdx >= 0) and
+      (savedIdx < SavedBookmarkFiles.Count) then
+      ApplyBookmarkFromFile(SavedBookmarkFiles[savedIdx], False);
+    Exit;
+  end;
+
   case PresetComboBox.ItemIndex of
+    // ... existing built-in presets 1..10 ...
+
     1: // Mandelbrot: Full Overview (1x)
     begin
       RadioGroup1.ItemIndex := 0;
@@ -2944,6 +3115,7 @@ begin
   if BookmarkSaveDialog.Execute then
   begin
     FS := DefaultFormatSettings;
+    FS.DecimalSeparator := '.';
     Ini := TIniFile.Create(BookmarkSaveDialog.FileName);
     try
       Ini.WriteInteger('General', 'FractalType', RadioGroup1.ItemIndex);
@@ -2976,87 +3148,20 @@ begin
       Ini.Free;
     end;
 
+    PopulateSavedBookmarks;
     MessageBox(0, PChar('Bookmark saved to ' + BookmarkSaveDialog.FileName),
       PChar('Bookmark Saved'), MB_ICONINFORMATION);
   end;
 end;
 
 procedure TForm1.LoadBookmarkBtnClick(Sender: TObject);
-var
-  Ini: TIniFile;
-  FS: TFormatSettings;
-  fType, formIdx: integer;
 begin
   if not ThreadsDone then Exit;
 
   if BookmarkOpenDialog.Execute then
-  begin
-    FS := DefaultFormatSettings;
-    Ini := TIniFile.Create(BookmarkOpenDialog.FileName);
-    try
-      fType := Ini.ReadInteger('General', 'FractalType', 0);
-      formIdx := Ini.ReadInteger('General', 'FormulaType', 0);
-      Formula.ItemIndex := EnsureRange(formIdx, 0, Formula.Items.Count - 1);
-      Edit1.Text := IntToStr(Ini.ReadInteger('General', 'MaxIterations', 200));
-      RadioGroup2.ItemIndex := Ini.ReadInteger('General', 'Palette', 0);
-      PaletteTrackBar.Position := Ini.ReadInteger('General', 'PhaseOffset', 0);
-      DensityTrackBar.Position :=
-        Ini.ReadInteger('General', 'DensityPos', DensityTrackBar.Position);
-      SmoothColorCheckBox.Checked := Ini.ReadBool('General', 'SmoothColor', True);
-      MSSAACheckBox.Checked := Ini.ReadBool('General', 'MandelSSAA', False);
-      JSSAACheckBox1.Checked := Ini.ReadBool('General', 'JuliaSSAA', False);
-      DEMCheckBox.Checked := Ini.ReadBool('General', 'DEM', False);
-      FilamentColor.R := byte(Ini.ReadInteger('General', 'FilamentR', 255));
-      FilamentColor.G := byte(Ini.ReadInteger('General', 'FilamentG', 20));
-      FilamentColor.B := byte(Ini.ReadInteger('General', 'FilamentB', 30));
-      UpdateFilamentColorSwatch;
-
-      cxminabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cxmin', QDFromDouble(-2.01));
-      cxmaxabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cxmax', QDFromDouble(2.01));
-      cyminabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cymin', QDFromDouble(-2.01));
-      cymaxabs := LoadQDFromIni(Ini, 'Mandelbrot', 'cymax', QDFromDouble(2.01));
-      cxmin := cxminabs;
-      cxmax := cxmaxabs;
-      cymin := cyminabs;
-      cymax := cymaxabs;
-      MZoom := StrToFloatDef(Ini.ReadString('Mandelbrot', 'MZoom', '1.0'), 1.0, FS);
-
-      jcx := LoadQDFromIni(Ini, 'Julia', 'jcx', QDFromDouble(-0.7));
-      jcy := LoadQDFromIni(Ini, 'Julia', 'jcy', QDFromDouble(0.27015));
-      zoom := LoadQDFromIni(Ini, 'Julia', 'zoom', QDFromDouble(1.0));
-      moveX := LoadQDFromIni(Ini, 'Julia', 'moveX', QDFromDouble(0.0));
-      moveY := LoadQDFromIni(Ini, 'Julia', 'moveY', QDFromDouble(0.0));
-      JuliaSync := Ini.ReadBool('Julia', 'JuliaSync', False);
-
-      if fType = 1 then
-      begin
-        RadioGroup1.ItemIndex := 1;
-        MandelbrotImage.Hide;
-        JuliaImage.Show;
-        ixmax := JuliaImage.Width;
-        iymax := JuliaImage.Height;
-      end
-      else
-      begin
-        RadioGroup1.ItemIndex := 0;
-        JuliaImage.Hide;
-        MandelbrotImage.Show;
-        ixmax := MandelbrotImage.Width;
-        iymax := MandelbrotImage.Height;
-      end;
-
-      if RadioGroup2.ItemIndex >= 0 then
-        Form1.Pallette := RadioGroup2.ItemIndex + 1;
-
-      PresetComboBox.ItemIndex := 0;
-      UpdateInfo();
-      PushZoomHistory;
-      BitBtn2Click(nil);
-    finally
-      Ini.Free;
-    end;
-  end;
+    ApplyBookmarkFromFile(BookmarkOpenDialog.FileName, True);
 end;
+
 
 
 { TMyMandelbrotThread }
@@ -4738,6 +4843,8 @@ begin
   Formula.Style := csDropDownList;
   Formula.ItemIndex := 0;
   Formula.OnChange := @FormulaChange;
+  BuiltinPresetCount := PresetComboBox.Items.Count;
+  PopulateSavedBookmarks;
   UpdateDefaultParameters();
   UpdateInfo();
   x1 := 1;
@@ -5207,10 +5314,10 @@ var
   framesStr, fpsStr, outFile, ext, tempDir, srcFile, dstFile, errLog: string;
   numFrames, videoFPS, totalOutputFrames, holdFrames, hIdx, k, idx,
   mirrorIdx, dirChoice, totalWorkSteps: integer;
-  t, startZoom, scaleFactor, centerWeight, pct, durationSec: double;
+  t, startZoom, scaleFactor, pct, durationSec: double;
   deepCxmin, deepCxmax, deepCymin, deepCymax: TQDouble;
-  deepCenterX, deepCenterY, fullCenterX, fullCenterY: TQDouble;
-  deepHalfX, deepHalfY, curHalfX, curHalfY, curCenterX, curCenterY: TQDouble;
+  deepCenterX, deepCenterY: TQDouble;
+  deepHalfX, deepHalfY, curHalfX, curHalfY: TQDouble;
   deepZoomQD, deepMoveX, deepMoveY, curZoomQD: TQDouble;
   origMZoom: extended;
   isMandel, isMKV, muxOK: boolean;
@@ -5301,16 +5408,7 @@ begin
     deepCenterY := QDDivDouble(QDAdd(deepCymin, deepCymax), 2.0);
     deepHalfX := QDDivDouble(QDSub(deepCxmax, deepCxmin), 2.0);
     deepHalfY := QDDivDouble(QDSub(deepCymax, deepCymin), 2.0);
-    // Keep the deep focal point dead-center in the frame throughout the entire zoom
-    fullCenterX := deepCenterX;
-    fullCenterY := deepCenterY;
-  end
-  else
-  begin
-    fullCenterX := deepMoveX;
-    fullCenterY := deepMoveY;
   end;
-
 
   CancelBatchExport := False;
   AVI := nil;
@@ -5319,11 +5417,12 @@ begin
   muxOK := True;
   errLog := '';
 
-  holdFrames := videoFPS * 2; // 2-second pause on the deepest zoomed image
+  holdFrames := videoFPS * 2; // 2-second stillness at start, peak zoom, and end
   if dirChoice = mrAll then
-    totalWorkSteps := (numFrames * 2 - 1) + holdFrames
+    totalWorkSteps := (numFrames * 2 - 1) + (holdFrames * 3)
+  // Start hold + Peak hold + End hold
   else
-    totalWorkSteps := numFrames + holdFrames;
+    totalWorkSteps := numFrames + (holdFrames * 2);          // Start hold + End hold
 
   totalOutputFrames := 0;
 
@@ -5353,6 +5452,7 @@ begin
     end;
 
     // Render unique frames once (Zoom-In for mrYes/mrAll, Zoom-Out for mrNo)
+    // Keeping the focal point strictly centered on screen throughout
     for idx := 0 to numFrames - 1 do
     begin
       if CancelBatchExport then Break;
@@ -5365,24 +5465,15 @@ begin
       t := k / (numFrames - 1);
       scaleFactor := Power(startZoom, t);
 
-      if startZoom > 1.000001 then
-        centerWeight := (scaleFactor - 1.0) / (startZoom - 1.0)
-      else
-        centerWeight := t;
-
       if isMandel then
       begin
         curHalfX := QDMulDouble(deepHalfX, scaleFactor);
         curHalfY := QDMulDouble(deepHalfY, scaleFactor);
-        curCenterX := QDAdd(deepCenterX, QDMulDouble(
-          QDSub(fullCenterX, deepCenterX), centerWeight));
-        curCenterY := QDAdd(deepCenterY, QDMulDouble(
-          QDSub(fullCenterY, deepCenterY), centerWeight));
 
-        cxminabs := QDSub(curCenterX, curHalfX);
-        cxmaxabs := QDAdd(curCenterX, curHalfX);
-        cyminabs := QDSub(curCenterY, curHalfY);
-        cymaxabs := QDAdd(curCenterY, curHalfY);
+        cxminabs := QDSub(deepCenterX, curHalfX);
+        cxmaxabs := QDAdd(deepCenterX, curHalfX);
+        cyminabs := QDSub(deepCenterY, curHalfY);
+        cymaxabs := QDAdd(deepCenterY, curHalfY);
         cxmin := cxminabs;
         cxmax := cxmaxabs;
         cymin := cyminabs;
@@ -5393,10 +5484,8 @@ begin
       begin
         curZoomQD := QDDivDouble(deepZoomQD, scaleFactor);
         zoom := curZoomQD;
-        moveX := QDAdd(deepMoveX, QDMulDouble(QDSub(fullCenterX, deepMoveX),
-          centerWeight));
-        moveY := QDAdd(deepMoveY, QDMulDouble(QDSub(fullCenterY, deepMoveY),
-          centerWeight));
+        moveX := deepMoveX;
+        moveY := deepMoveY;
       end;
 
       UpdateInfo();
@@ -5432,26 +5521,23 @@ begin
       VideoRenderingLabel.BringToFront;
       Application.ProcessMessages;
 
-      // Hold 2 seconds on the deepest zoomed frame right when it appears:
-      // - For Zoom-Out (mrNo), that is frame 0 (at the start before zooming out)
-      // - For Zoom-In (mrYes) and Both (mrAll), that is frame numFrames - 1 (at peak zoom)
-      if ((dirChoice = mrNo) and (idx = 0)) or
-        ((dirChoice <> mrNo) and (idx = numFrames - 1)) then
+      // Hold 2 seconds on the initial frame (idx = 0) AND on the final/peak frame (idx = numFrames - 1)
+      if (idx = 0) or (idx = numFrames - 1) then
       begin
+        srcFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
+        mirrorIdx := totalOutputFrames - 1; // 0-based index in AVI writer
+
         for hIdx := 1 to holdFrames do
         begin
           if CancelBatchExport then Break;
           Inc(totalOutputFrames);
           if isMKV then
           begin
-            srcFile := tempDir + 'frame_0001.png';
-            if dirChoice <> mrNo then
-              srcFile := tempDir + Format('frame_%4.4d.png', [numFrames]);
             dstFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
             CopyFile(srcFile, dstFile);
           end
           else
-            AVI.RepeatFrame(idx);
+            AVI.RepeatFrame(mirrorIdx);
 
           pct := (totalOutputFrames * 100.0) / totalWorkSteps;
           if isMKV then pct := pct * 0.90;
@@ -5464,7 +5550,8 @@ begin
       end;
     end;
 
-    // For 2-way (Round-Trip) videos, mirror the already-rendered frames in reverse
+    // For 2-way (Round-Trip) videos, mirror the unique zoom-in frames in reverse
+    // (unique zoom-in frames are at 1-based PNG indices: 1, then (2 + holdFrames)..(numFrames + holdFrames))
     if (dirChoice = mrAll) and (not CancelBatchExport) then
     begin
       for mirrorIdx := numFrames - 2 downto 0 do
@@ -5473,12 +5560,20 @@ begin
         Inc(totalOutputFrames);
         if isMKV then
         begin
-          srcFile := tempDir + Format('frame_%4.4d.png', [mirrorIdx + 1]);
+          if mirrorIdx = 0 then
+            srcFile := tempDir + 'frame_0001.png'
+          else
+            srcFile := tempDir + Format('frame_%4.4d.png', [mirrorIdx + 1 + holdFrames]);
           dstFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
           CopyFile(srcFile, dstFile);
         end
         else
-          AVI.RepeatFrame(mirrorIdx);
+        begin
+          if mirrorIdx = 0 then
+            AVI.RepeatFrame(0)
+          else
+            AVI.RepeatFrame(mirrorIdx + holdFrames);
+        end;
 
         pct := (totalOutputFrames * 100.0) / totalWorkSteps;
         if isMKV then pct := pct * 0.90;
@@ -5488,6 +5583,31 @@ begin
         VideoRenderingLabel.BringToFront;
         Application.ProcessMessages;
       end;
+
+      // Hold 2 seconds at the end of the Round-Trip video on the 1x overview frame
+      if not CancelBatchExport then
+      begin
+        for hIdx := 1 to holdFrames do
+        begin
+          if CancelBatchExport then Break;
+          Inc(totalOutputFrames);
+          if isMKV then
+          begin
+            dstFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
+            CopyFile(tempDir + 'frame_0001.png', dstFile);
+          end
+          else
+            AVI.RepeatFrame(0);
+
+          pct := (totalOutputFrames * 100.0) / totalWorkSteps;
+          if isMKV then pct := pct * 0.90;
+          VideoRenderingLabel.Caption :=
+            Format('  Exporting video: %.1f%% (%d / %d frames) — Esc to cancel  ',
+            [pct, totalOutputFrames, totalWorkSteps]);
+          VideoRenderingLabel.BringToFront;
+          Application.ProcessMessages;
+        end;
+      end;
     end;
 
     if Assigned(AVI) then
@@ -5495,17 +5615,14 @@ begin
       AVI.Finish;
       FreeAndNil(AVI);
     end;
-
     if isMKV and (not CancelBatchExport) then
     begin
       VideoRenderingLabel.Caption :=
         '  Exporting video: 95.0% (Encoding MKV with FFmpeg)...  ';
       VideoRenderingLabel.BringToFront;
       Application.ProcessMessages;
-
       if FileExists(outFile) then
         DeleteFile(outFile);
-
       Proc := TProcess.Create(nil);
       try
         Proc.Executable := FFmpegPath;
@@ -7238,6 +7355,8 @@ begin
     CleanupThreads;
     FreeAndNil(OpenCLEngine);
     FreeAndNil(MiniMapBitmap);
+    FreeAndNil(SavedBookmarkFiles);
+
     FadingOut := True;
     AlphaBlend := True;
     AlphaBlendValue := 255;
