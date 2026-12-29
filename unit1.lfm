@@ -1698,7 +1698,7 @@ object Form1: TForm1
         Cursor = crSizeAll
         Left = 0
         Height = 150
-        Hint = 'Mini-Map Overview: Drag to move | Left-click to jump | Right-click to preview Julia Set'
+        Hint = 'Mini-Map Overview: Drag to move | Left-click to jump | Right-click to preview Julia Set | M to toggle visibility'
         Top = 663
         Width = 150
         ParentShowHint = False

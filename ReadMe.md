@@ -24,7 +24,7 @@ Standard 64-bit IEEE-754 floating-point (`double`) precision breaks down around 
 **Mandelbrot & Julia Fractal Explorer** solves this by combining:
 * **Software 256-bit Quad-Double (`TQDouble`) arithmetic** (~64 decimal digits of precision) for arbitrary-depth viewport coordinates and reference orbits.
 * **Perturbation Theory with 3rd-order Series Approximation** to evaluate millions of perturbed pixels using fast hardware `double` math on both **OpenCL GPUs** and **multi-core CPUs**.
-* **Real-time interactive exploration** with mouse-wheel zoom-to-cursor, a draggable overview mini-map, live palette/density adjustment, `.fbm` bookmarks, RAM-aware ultra-high-resolution image export, and customizable FPS `.avi` / `.mkv` zoom video generation with built-in FFmpeg discovery and one-click installation.
+* **Real-time interactive exploration** with mouse-wheel zoom-to-cursor, a draggable/toggleable overview mini-map, live palette/density adjustment, auto-discovered `.fbm` bookmarks, RAM-aware ultra-high-resolution image export, and customizable FPS `.avi` / `.mkv` zoom video generation with built-in FFmpeg discovery and one-click installation.
 
 ---
 
@@ -37,7 +37,7 @@ Standard 64-bit IEEE-754 floating-point (`double`) precision breaks down around 
 ### 2. Perturbation Theory & Series Approximation
 * When pixel spacing drops below $10^{-13}$ (Mandelbrot) or $10^{-12}$ (Julia), the engine automatically switches to **Perturbation Mode**:
   1. **5×5 Reference Orbit Search:** Samples a 25-point grid across the active viewport in 256-bit `TQDouble` precision to select the longest-surviving reference point $C_{\text{ref}}$ (or $Z_{0,\text{ref}}$ for Julia sets).
-  2. **3rd-Order Taylor Series Skipping:** Computes series coefficients $A_n, B_n, C_n$ along the reference orbit so that $\Delta z_n \approx A_n \delta + B_n \delta^2 + C_n \delta^3$, skipping early iterations safely while $|C_n \delta^3| < 10^{-4}|A_n \delta|$.
+  2. **3rd-Order Taylor Series Skipping:** Computes series coefficients $A_n, B_n, C_n$ along the reference orbit so that $\Delta z_n \approx A_n \delta + B_n \delta^2 + C_n \delta^3$, skipping early iterations safely while $|A_n| < 10^{12}$, $|C_n \delta^3| < 10^{-6}|A_n \delta|$, and $|A_n \delta| < 10^{-3}$.
   3. **Per-Pixel Perturbation Delta Iteration:** Evaluates $\Delta z_{n+1} = 2 Z_n \Delta z_n + \Delta z_n^2 + \Delta c$ in full 64-bit `double` precision on both GPU and CPU, detecting potential precision loss (`fullMag2 < refMag2 * 1e-12`) and automatically falling back to direct 256-bit `TQDouble` evaluation for glitched pixels.
 
 ### 3. OpenCL Multi-GPU Engine (`uOpenCLFractal.pas`)
@@ -67,6 +67,7 @@ Switch between **Mandelbrot** and **Julia** modes at any time, or choose from th
 ### Built-In Location Presets (`PresetComboBox`)
 * **Mandelbrot Presets:** *Full Overview (1×)*, *Seahorse Valley*, *Elephant Valley*, *Double Spiral*, *Scepter Valley (Triple Spiral)*, *Antenna Mini-Mandelbrot*.
 * **Julia Presets:** *Dendrite Filaments*, *Golden Dragon Spiral*, *Douady's Rabbit*, *Siegel Disk Spiral*.
+* **Auto-Discovered Saved Bookmarks:** Any `.fbm` file found in the application directory at startup (or saved during a session) is automatically added to `PresetComboBox` with the prefix **`Saved <Filename>`**.
 
 ---
 
@@ -87,12 +88,13 @@ Switch between **Mandelbrot** and **Julia** modes at any time, or choose from th
 
 ## Interactive Navigation & UI Tools
 
+* **Multi-Monitor Active-Screen Startup Centering:** Automatically detects whichever monitor holds the mouse cursor at startup (`Screen.MonitorFromPoint(Mouse.CursorPos)`) and centers the main window within its work area.
 * **Mouse-Wheel Zoom-to-Cursor:** Scrolling up or down over the fractal canvas zooms by `2×` per notch while keeping the exact complex point under your cursor anchored to the same screen pixel, displaying an instant stretched preview while the sharp frame renders.
 * **Aspect-Locked Box Zoom (`Shift + Left Drag`):** Draws a proportional selection rectangle matching the viewport aspect ratio and zooms cleanly into the selected region.
 * **Interactive Overview Mini-Map (`MiniMapPaintBox`):**
   * Renders a `1×` reference overview of the active formula that updates dynamically with your palette, phase, density, and formula changes.
   * Displays a **yellow viewport rectangle + green crosshair** in Mandelbrot mode, or an **aqua crosshair** marking the active Julia parameter $c = (j_{cx}, j_{cy})$ on the Mandelbrot set in Julia mode.
-  * **Drag** anywhere inside the canvas to reposition the mini-map, **Left-Click** to jump to that coordinate, or **Right-Click** to launch the corresponding Julia set.
+  * **Drag** anywhere inside the canvas to reposition the mini-map, **Left-Click** to jump to that coordinate, **Right-Click** to launch the corresponding Julia set, or press **`M`** to show/hide it at any time.
 * **Live Hover Divergence Readout:** Moving the mouse across the canvas evaluates the exact escape iteration count under the cursor in real time.
 * **64-Digit Coordinate Tooltips & Clipboard Export:** Hovering over any coordinate or zoom label displays its full 64-digit `TQDouble` representation; **Right-Clicking** any coordinate or zoom label copies the entire set of coordinates and plain-decimal zoom level to the clipboard.
 * **Full Undo / Redo Zoom History:** Stores complete `TZoomState` snapshots (fractal mode, formula, 256-bit viewport, Julia $c$, pan, and zoom) for instant backward/forward navigation.
@@ -102,7 +104,8 @@ Switch between **Mandelbrot** and **Julia** modes at any time, or choose from th
 ## Bookmarks, High-Res Images & Zoom Video Export
 
 ### `.fbm` Fractal Bookmarks
-* Saves and loads complete exploration states in human-readable `.fbm` INI format, preserving exact 4-limb `TQDouble` coordinates (`_x0`..`_x3`), formula index, max iterations, palette, phase, density, SSAA, DEM toggle, and custom filament RGB color.
+* Saves and loads complete exploration states in human-readable `.fbm` INI format, preserving bit-exact 18-digit 4-limb `TQDouble` coordinates (`_x0`..`_x3`, renormalized via `QDRenorm` on load), fractal type, formula index, max iterations, palette, phase, density, SSAA, DEM toggle, and custom filament RGB color.
+* Automatically scans for `.fbm` files on startup and lists each one in `PresetComboBox` as **`Saved <Filename>`** for one-click recall.
 
 ### RAM-Aware High-Resolution Image Export
 * Queries live free physical RAM (`GlobalMemoryStatusEx` on Windows, `/proc/meminfo` on Linux) to compute the maximum safe resolution multiplier (`UpDown1`, up to `100×` screen size) and exports lossless **PNG**, **JPEG (100% quality)**, or **BMP** images via `Unit2`.
@@ -133,6 +136,7 @@ Switch between **Mandelbrot** and **Julia** modes at any time, or choose from th
 | **Proportional Box Zoom** | `Shift + Left Drag` on canvas |
 | **Inspect Julia Set for Point** | `Right-Click` on Mandelbrot canvas or Mini-Map |
 | **Return from Julia to Mandelbrot** | `Right-Click` on Julia canvas |
+| **Show / Hide Mini-Map** | `M` |
 | **Reposition Mini-Map** | `Left Drag` on Mini-Map |
 | **Jump to Point on Mini-Map** | `Left-Click` on Mini-Map |
 | **Undo / Redo Zoom** | `Ctrl+Z` (or `Backspace`) · `Ctrl+Y` (or `Ctrl+Shift+Z`) |
@@ -147,7 +151,7 @@ Switch between **Mandelbrot** and **Julia** modes at any time, or choose from th
 ## Project Structure
 
 * **`Mandelbrot-Julia.lpr` / `.lpi`:** Lazarus project entry point and build configuration.
-* **`unit1.pas` / `unit1.lfm`:** Main application window, 256-bit `TQDouble` math library, perturbation & series approximation builders, multi-threaded CPU workers, palette LUTs, DEM renderer, interactive mini-map, `.fbm` bookmark I/O, `TSimpleAVIWriter`, `TFFmpegFinderThread`, and `TFFmpegDownloadThread`.
+* **`unit1.pas` / `unit1.lfm`:** Main application window, 256-bit `TQDouble` math library, perturbation & series approximation builders, multi-threaded CPU workers, palette LUTs, DEM renderer, interactive mini-map, `.fbm` bookmark I/O and auto-loader, `TSimpleAVIWriter`, `TFFmpegFinderThread`, and `TFFmpegDownloadThread`.
 * **`uOpenCLFractal.pas`:** Dynamic OpenCL 1.2+ loader, multi-GPU device enumerator, `fp64` and `fp32` OpenCL C kernels, and compute-unit-weighted workload splitter.
 * **`unit2.pas` / `unit2.lfm`:** Off-screen high-resolution render canvas used during multi-megapixel image exports.
 

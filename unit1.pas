@@ -4929,6 +4929,11 @@ begin
   MiniMapPaintBox.OnMouseDown := @MiniMapPaintBoxMouseDown;
   MiniMapPaintBox.OnMouseMove := @MiniMapPaintBoxMouseMove;
   MiniMapPaintBox.OnMouseUp := @MiniMapPaintBoxMouseUp;
+  MiniMapPaintBox.Hint := 'Left-drag: Move' + LineEnding +
+                        'Left-click: Jump to location' + LineEnding +
+                        'Right-click: Preview Julia set' + LineEnding +
+                        'Press M: Show / Hide mini-map';
+MiniMapPaintBox.ShowHint := True;
   UpdateMiniMap;
   MandelbrotImage.OnMouseWheel := @FractalImageMouseWheel;
   JuliaImage.OnMouseWheel := @FractalImageMouseWheel;
@@ -5942,6 +5947,18 @@ begin
     ((Key = Ord('Z')) and (Shift = [ssCtrl, ssShift])) then
   begin
     RedoZoom;
+    Key := 0;
+    Exit;
+  end;
+    // Toggle Mini-Map visibility with 'M'
+  if (Key = Ord('M')) and (Shift = []) then
+  begin
+    if Assigned(MiniMapPaintBox) then
+    begin
+      MiniMapPaintBox.Visible := not MiniMapPaintBox.Visible;
+      if MiniMapPaintBox.Visible then
+        UpdateMiniMap;
+    end;
     Key := 0;
     Exit;
   end;
@@ -7489,7 +7506,7 @@ end;
 
 procedure TForm1.UpdateMiniMap;
 begin
-  if not Assigned(MiniMapPaintBox) then Exit;
+  if (not Assigned(MiniMapPaintBox)) or (not MiniMapPaintBox.Visible) then Exit;
 
   if (not Assigned(MiniMapBitmap)) or (MiniMapBitmap.Width <>
     MiniMapPaintBox.Width) or (MiniMapBitmap.Height <> MiniMapPaintBox.Height) or
@@ -7501,6 +7518,7 @@ begin
   MiniMapPaintBox.BringToFront;
   MiniMapPaintBox.Repaint;
 end;
+
 
 
 
