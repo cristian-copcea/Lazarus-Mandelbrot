@@ -1,11 +1,11 @@
 object Form1: TForm1
-  Left = -196
-  Height = 579
-  Top = -1739
-  Width = 1132
+  Left = -230
+  Height = 828
+  Top = -1941
+  Width = 1196
   Caption = 'Fractals'
-  ClientHeight = 579
-  ClientWidth = 1132
+  ClientHeight = 828
+  ClientWidth = 1196
   DefaultMonitor = dmMainForm
   DesignTimePPI = 120
   Icon.Data = {
@@ -1620,28 +1620,29 @@ object Form1: TForm1
   OnKeyDown = FormKeyDown
   object Panel2: TPanel
     Left = 0
-    Height = 579
+    Height = 828
     Top = 0
-    Width = 654
+    Width = 718
     Align = alClient
     AutoSize = True
     BevelInner = bvLowered
     BorderStyle = bsSingle
-    ClientHeight = 575
-    ClientWidth = 650
+    ClientHeight = 824
+    ClientWidth = 714
     TabOrder = 0
     object ScrollBox1: TScrollBox
       Left = 2
-      Height = 571
+      Height = 820
       Top = 2
-      Width = 646
+      Width = 710
       HorzScrollBar.Increment = 23
       HorzScrollBar.Page = 520
       VertScrollBar.Increment = 22
-      VertScrollBar.Page = 567
+      VertScrollBar.Page = 813
       Align = alClient
-      ClientHeight = 567
-      ClientWidth = 621
+      AutoSize = True
+      ClientHeight = 816
+      ClientWidth = 706
       TabOrder = 0
       object MandelbrotImage: TImage
         Left = 0
@@ -1672,9 +1673,9 @@ object Form1: TForm1
         OnResize = JuliaImageResize
       end
       object Shape1: TShape
-        Left = 141
+        Left = 173
         Height = 160
-        Top = 348
+        Top = 536
         Width = 188
         Anchors = []
         Brush.Color = clNone
@@ -1716,14 +1717,14 @@ object Form1: TForm1
     end
   end
   object Panel3: TPanel
-    Left = 654
-    Height = 579
+    Left = 718
+    Height = 828
     Top = 0
     Width = 478
     Align = alRight
     BevelInner = bvLowered
     BorderStyle = bsSingle
-    ClientHeight = 575
+    ClientHeight = 824
     ClientWidth = 474
     TabOrder = 1
     object Panel4: TPanel
@@ -2465,12 +2466,12 @@ object Form1: TForm1
       OnChange = PresetComboBoxChange
     end
     object Label5: TLabel
-      Left = 203
+      Left = 135
       Height = 20
       Top = 769
-      Width = 51
-      Caption = 'Presets'
-      Font.Color = clGreen
+      Width = 221
+      Caption = 'Presets/AVI export/Undo/Redo'
+      Font.Color = clRed
       Font.Style = [fsBold]
       ParentFont = False
     end
@@ -2527,10 +2528,13 @@ object Form1: TForm1
     object ExportZoomSeqBtn: TSpeedButton
       Left = 333
       Height = 28
+      Hint = 'Export video'
       Top = 791
       Width = 28
       Images = ImageList1
       ImageIndex = 6
+      ShowHint = True
+      ParentShowHint = False
     end
   end
   object ColorDialog1: TColorDialog

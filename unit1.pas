@@ -4,10 +4,12 @@ unit Unit1;
 
 interface
 
+
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, Buttons,
   StdCtrls, ComCtrls, LCLIntf, LCLType, ActnList, Menus, Math, Types,
-  IniFiles, Clipbrd, Process, unit2, FileUtil, uOpenCLFractal
+  IniFiles, Clipbrd, Process, fphttpclient, opensslsockets, zipper,
+  unit2, FileUtil, uOpenCLFractal
   {$IFDEF UNIX}, initc, ctypes {$ENDIF};
 
 type
@@ -171,15 +173,35 @@ type
   TFFmpegFinderThread = class(TThread)
   private
     fForceTerminate: boolean;
-    fFoundPath: string;
-    function SearchDirRecursive(const BaseDir: string; MaxDepth: integer): string;
-    procedure NotifyFound;
+    fFoundPaths: TStringList;
+    procedure SearchDirAll(const BaseDir: string; MaxDepth: integer);
+    procedure NotifyFinished;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure InitTerminate;
+  end;
+
+  TFFmpegDownloadThread = class(TThread)
+  private
+    fForceTerminate: boolean;
+    fStatusText: string;
+    fSuccess: boolean;
+    fInstalledPath: string;
+    fErrorMsg: string;
+    procedure SyncStatus;
+    procedure SyncFinished;
+    procedure OnHttpDataReceived(Sender: TObject;
+      const ContentLength, CurrentPos: int64);
   protected
     procedure Execute; override;
   public
     constructor Create;
     procedure InitTerminate;
   end;
+
   { TForm1 }
 
   TForm1 = class(TForm)
@@ -394,11 +416,19 @@ type
     CancelBatchExport: boolean;
     FFmpegPath: string;
     FFmpegThread: TFFmpegFinderThread;
+    FFmpegAnimTimer: TTimer;
+    FFmpegAnimStep: integer;
+    FFmpegSearching: boolean;
+    FFmpegDownloadThread: TFFmpegDownloadThread;
+    FFmpegDownloadStatus: string;
 
+    procedure OnFFmpegDownloadProgress(const AStatus: string);
+    procedure OnFFmpegDownloadFinished(ASuccess: boolean; const APath, AError: string);
+
+    procedure FFmpegAnimTimerTimer(Sender: TObject);
+    procedure OnFFmpegSearchFinished(const APaths: TStrings);
     function BuildProposedVideoFileName(DirChoice, VideoFPS: integer): string;
     procedure SyncVideoSaveDialogFilter;
-    procedure OnFFmpegDetected(const APath: string);
-    function BuildProposedVideoFileName(DirChoice: integer): string;
     function TryRenderOnGPU(targetW, targetH: int64): boolean;
     procedure UpdateHistoryButtons;
     procedure DetectSystemCapabilities;
@@ -509,8 +539,22 @@ begin
   inherited Create(True);
   FreeOnTerminate := False;
   fForceTerminate := False;
-  fFoundPath := '';
+  fFoundPaths := TStringList.Create;
+  fFoundPaths.Duplicates := dupIgnore;
+  fFoundPaths.CaseSensitive :=
+  {$IFDEF WINDOWS}
+False
+    {$ELSE}
+    True
+  {$ENDIF}
+  ;
   Start;
+end;
+
+destructor TFFmpegFinderThread.Destroy;
+begin
+  fFoundPaths.Free;
+  inherited Destroy;
 end;
 
 procedure TFFmpegFinderThread.InitTerminate;
@@ -518,19 +562,18 @@ begin
   fForceTerminate := True;
 end;
 
-procedure TFFmpegFinderThread.NotifyFound;
+procedure TFFmpegFinderThread.NotifyFinished;
 begin
   if not fForceTerminate then
-    Form1.OnFFmpegDetected(fFoundPath);
+    Form1.OnFFmpegSearchFinished(fFoundPaths);
 end;
 
-function TFFmpegFinderThread.SearchDirRecursive(const BaseDir: string;
-  MaxDepth: integer): string;
+
+procedure TFFmpegFinderThread.SearchDirAll(const BaseDir: string; MaxDepth: integer);
 var
   SR: TSearchRec;
-  CleanDir, TargetExe, SubPath: string;
+  CleanDir, TargetExe, CandidateExe: string;
 begin
-  Result := '';
   if fForceTerminate or (MaxDepth < 0) or (BaseDir = '') then Exit;
 
   CleanDir := IncludeTrailingPathDelimiter(BaseDir);
@@ -542,8 +585,12 @@ begin
   TargetExe := 'ffmpeg';
   {$ENDIF}
 
-  if FileExists(CleanDir + TargetExe) and VerifyFFmpegEncoder(CleanDir + TargetExe) then
-    Exit(CleanDir + TargetExe);
+  CandidateExe := CleanDir + TargetExe;
+  if FileExists(CandidateExe) and (fFoundPaths.IndexOf(CandidateExe) < 0) then
+  begin
+    if VerifyFFmpegEncoder(CandidateExe) then
+      fFoundPaths.Add(CandidateExe);
+  end;
 
   if MaxDepth = 0 then Exit;
 
@@ -554,11 +601,7 @@ begin
         if fForceTerminate then Break;
         if ((SR.Attr and faDirectory) <> 0) and (SR.Name <> '.') and
           (SR.Name <> '..') then
-        begin
-          SubPath := SearchDirRecursive(CleanDir + SR.Name, MaxDepth - 1);
-          if SubPath <> '' then
-            Exit(SubPath);
-        end;
+          SearchDirAll(CleanDir + SR.Name, MaxDepth - 1);
       until FindNext(SR) <> 0;
     finally
       FindClose(SR);
@@ -568,9 +611,9 @@ end;
 
 procedure TFFmpegFinderThread.Execute;
 var
-  Candidates: TStringList;
+  SearchRoots: TStringList;
   i: integer;
-  Found, ExeName, LocalApp, UserProf: string;
+  ExeName, Candidate, LocalApp, UserProf: string;
 begin
   {$IFDEF WINDOWS}
   ExeName := 'ffmpeg.exe';
@@ -578,97 +621,395 @@ begin
   ExeName := 'ffmpeg';
   {$ENDIF}
 
-  // 1. Check executable folder and system PATH first
-  Found := ExtractFilePath(Application.ExeName) + ExeName;
-  if VerifyFFmpegEncoder(Found) then
-  begin
-    fFoundPath := Found;
-    Synchronize(@NotifyFound);
-    Exit;
-  end;
+  // 1. Check executable folder and system PATH
+  Candidate := ExtractFilePath(Application.ExeName) + ExeName;
+  if FileExists(Candidate) and (fFoundPaths.IndexOf(Candidate) < 0) and
+    VerifyFFmpegEncoder(Candidate) then
+    fFoundPaths.Add(Candidate);
 
-  Found := FindDefaultExecutablePath(ExeName);
-  if VerifyFFmpegEncoder(Found) then
-  begin
-    fFoundPath := Found;
-    Synchronize(@NotifyFound);
-    Exit;
-  end;
+  Candidate := FindDefaultExecutablePath(ExeName);
+  if (Candidate <> '') and FileExists(Candidate) and
+    (fFoundPaths.IndexOf(Candidate) < 0) and VerifyFFmpegEncoder(Candidate) then
+    fFoundPaths.Add(Candidate);
 
-  // 2. Search well-known installation directories up to 3 levels deep
-  Candidates := TStringList.Create;
+  // 2. Search all well-known installation directories up to 3 levels deep
+  SearchRoots := TStringList.Create;
   try
     {$IFDEF WINDOWS}
-    Candidates.Add('C:\ffmpeg');
-    Candidates.Add('C:\Program Files\ffmpeg');
-    Candidates.Add('C:\Program Files (x86)\ffmpeg');
+    SearchRoots.Add('C:\ffmpeg');
+    SearchRoots.Add('C:\Program Files\ffmpeg');
+    SearchRoots.Add('C:\Program Files (x86)\ffmpeg');
     LocalApp := GetEnvironmentVariable('LOCALAPPDATA');
     if LocalApp <> '' then
     begin
-      Candidates.Add(LocalApp + '\Microsoft\WinGet\Packages');
-      Candidates.Add(LocalApp + '\Programs');
+      SearchRoots.Add(LocalApp + '\Microsoft\WinGet\Packages');
+      SearchRoots.Add(LocalApp + '\Programs');
     end;
     UserProf := GetEnvironmentVariable('USERPROFILE');
     if UserProf <> '' then
-      Candidates.Add(UserProf + '\scoop\apps\ffmpeg');
-    Candidates.Add('C:\ProgramData\chocolatey\lib\ffmpeg');
-    Candidates.Add('C:\Program Files');
-    Candidates.Add('C:\Program Files (x86)');
+      SearchRoots.Add(UserProf + '\scoop\apps\ffmpeg');
+    SearchRoots.Add('C:\ProgramData\chocolatey\lib\ffmpeg');
+    SearchRoots.Add('C:\Program Files');
+    SearchRoots.Add('C:\Program Files (x86)');
     {$ELSE}
-    Candidates.Add('/usr/bin');
-    Candidates.Add('/usr/local/bin');
-    Candidates.Add('/opt');
+    SearchRoots.Add('/usr/bin');
+    SearchRoots.Add('/usr/local/bin');
+    SearchRoots.Add('/opt');
     {$ENDIF}
 
-    for i := 0 to Candidates.Count - 1 do
+    for i := 0 to SearchRoots.Count - 1 do
     begin
       if fForceTerminate then Exit;
-      Found := SearchDirRecursive(Candidates[i], 3);
-      if Found <> '' then
-      begin
-        fFoundPath := Found;
-        Synchronize(@NotifyFound);
-        Exit;
-      end;
+      SearchDirAll(SearchRoots[i], 3);
     end;
   finally
-    Candidates.Free;
+    SearchRoots.Free;
   end;
+
+  if not fForceTerminate then
+    Synchronize(@NotifyFinished);
+end;
+constructor TFFmpegDownloadThread.Create;
+begin
+  inherited Create(True);
+  FreeOnTerminate := False;
+  fForceTerminate := False;
+  fSuccess := False;
+  fInstalledPath := '';
+  fErrorMsg := '';
+  Start;
 end;
 
+procedure TFFmpegDownloadThread.InitTerminate;
+begin
+  fForceTerminate := True;
+end;
+
+procedure TFFmpegDownloadThread.SyncStatus;
+begin
+  if not fForceTerminate then
+    Form1.OnFFmpegDownloadProgress(fStatusText);
+end;
+
+procedure TFFmpegDownloadThread.SyncFinished;
+begin
+  if not fForceTerminate then
+    Form1.OnFFmpegDownloadFinished(fSuccess, fInstalledPath, fErrorMsg);
+end;
+
+procedure TFFmpegDownloadThread.OnHttpDataReceived(Sender: TObject;
+  const ContentLength, CurrentPos: Int64);
+var
+  pct: double;
+begin
+  if fForceTerminate then
+    Abort;
+  if ContentLength > 0 then
+  begin
+    pct := (CurrentPos * 100.0) / ContentLength;
+    fStatusText := Format('Downloading FFmpeg: %.0f%% (%.1f / %.1f MB)',
+      [pct, CurrentPos / 1048576.0, ContentLength / 1048576.0]);
+  end
+  else
+    fStatusText := Format('Downloading FFmpeg: %.1f MB', [CurrentPos / 1048576.0]);
+  Synchronize(@SyncStatus);
+end;
+
+procedure TFFmpegDownloadThread.Execute;
+const
+  FFMPEG_WIN_URL = 'https://gyan.dev';
+
+var
+  appDir, tempDir, zipFile, targetExe, extractedExe: string;
+  HTTP: TFPHTTPClient;
+  Unzip: TUnZipper;
+  i: integer;
+  downloaded: boolean;
+  Proc: TProcess;
+begin
+  {$IFDEF WINDOWS}
+  appDir := IncludeTrailingPathDelimiter(ExtractFilePath(Application.ExeName));
+  targetExe := appDir + 'ffmpeg.exe';
+  tempDir := IncludeTrailingPathDelimiter(GetTempDir) + 'FFmpegDL_' + IntToStr(GetTickCount64) + PathDelim;
+  ForceDirectories(tempDir);
+  zipFile := tempDir + 'ffmpeg.zip';
+  downloaded := False;
+
+  try
+    fStatusText := 'Downloading FFmpeg...';
+    Synchronize(@SyncStatus);
+
+    // 1. Try native TFPHTTPClient first
+    HTTP := TFPHTTPClient.Create(nil);
+    try
+      HTTP.AllowRedirect := True;
+      HTTP.AddHeader('User-Agent', 'Mandelbrot-Julia-Fractal-Explorer/1.0');
+      HTTP.OnDataReceived := @OnHttpDataReceived;
+      HTTP.Get(FFMPEG_WIN_URL, zipFile);
+      downloaded := FileExists(zipFile);
+    except
+      downloaded := False;
+    end;
+    HTTP.Free;
+
+    // 2. Fallback to built-in Windows curl.exe if OpenSSL DLLs are not present
+    if (not downloaded) and (not fForceTerminate) then
+    begin
+      fStatusText := 'Downloading FFmpeg via curl...';
+      Synchronize(@SyncStatus);
+      Proc := TProcess.Create(nil);
+      try
+        Proc.Executable := 'curl.exe';
+        Proc.Parameters.Add('-L');
+        Proc.Parameters.Add('-s');
+        Proc.Parameters.Add('-f');
+        Proc.Parameters.Add('-o');
+        Proc.Parameters.Add(zipFile);
+        Proc.Parameters.Add(FFMPEG_WIN_URL);
+        Proc.Options := [poNoConsole, poWaitOnExit];
+        Proc.ShowWindow := swoHIDE;
+        Proc.Execute;
+        downloaded := (Proc.ExitStatus = 0) and FileExists(zipFile);
+      except
+        downloaded := False;
+      end;
+      Proc.Free;
+    end;
+
+    if fForceTerminate then Exit;
+
+    if not downloaded then
+    begin
+      fErrorMsg := 'Could not download FFmpeg archive from gyan.dev.';
+      Exit;
+    end;
+
+    // 3. Extract only ffmpeg.exe from the ZIP archive into the application folder
+    fStatusText := 'Extracting ffmpeg.exe...';
+    Synchronize(@SyncStatus);
+
+    Unzip := TUnZipper.Create;
+    try
+      Unzip.FileName := zipFile;
+      Unzip.OutputPath := tempDir;
+      Unzip.Examine;
+      extractedExe := '';
+      for i := 0 to Unzip.Entries.Count - 1 do
+      begin
+        if SameText(ExtractFileName(Unzip.Entries[i].ArchiveFileName), 'ffmpeg.exe') then
+        begin
+          Unzip.Files.Add(Unzip.Entries[i].ArchiveFileName);
+          extractedExe := tempDir + StringReplace(Unzip.Entries[i].ArchiveFileName, '/', PathDelim, [rfReplaceAll]);
+          Break;
+        end;
+      end;
+
+      if extractedExe = '' then
+      begin
+        fErrorMsg := 'ffmpeg.exe was not found inside the downloaded archive.';
+        Exit;
+      end;
+
+      Unzip.UnZipAllFiles;
+      if not FileExists(extractedExe) then
+      begin
+        fErrorMsg := 'Failed to extract ffmpeg.exe from archive.';
+        Exit;
+      end;
+
+      if FileExists(targetExe) then
+        DeleteFile(targetExe);
+      if not CopyFile(extractedExe, targetExe) then
+      begin
+        fErrorMsg := 'Could not copy ffmpeg.exe to application folder: ' + appDir;
+        Exit;
+      end;
+    finally
+      Unzip.Free;
+    end;
+
+    if fForceTerminate then Exit;
+
+    // 4. Silently verify that the extracted ffmpeg.exe can encode H.264 MKV
+    fStatusText := 'Verifying ffmpeg.exe...';
+    Synchronize(@SyncStatus);
+
+    if VerifyFFmpegEncoder(targetExe) then
+    begin
+      fInstalledPath := targetExe;
+      fSuccess := True;
+    end
+    else
+    begin
+      if FileExists(targetExe) then DeleteFile(targetExe);
+      fErrorMsg := 'Downloaded ffmpeg.exe failed H.264 encoder verification.';
+    end;
+  finally
+    if FileExists(zipFile) then DeleteFile(zipFile);
+    if (extractedExe <> '') and FileExists(extractedExe) then DeleteFile(extractedExe);
+    DeleteDirectory(tempDir, False);
+  end;
+  {$ELSE}
+  fErrorMsg := 'Automatic binary download is supported on Windows. On Linux, install ffmpeg via your package manager.';
+  {$ENDIF}
+
+  if not fForceTerminate then
+    Synchronize(@SyncFinished);
+end;
 
 procedure TForm1.SyncVideoSaveDialogFilter;
+const
+  DOT_SUFFIXES: array[0..3] of string = (' ', ' .', ' ..', ' ...');
+var
+  baseCaption: string;
 begin
-  if not Assigned(VideoSaveDialog) then Exit;
-
   if HasFFmpeg and (FFmpegPath <> '') and FileExists(FFmpegPath) then
-    VideoSaveDialog.Filter := 'AVI Video (*.avi)|*.avi|Matroska Video (*.mkv)|*.mkv'
+  begin
+    if Assigned(VideoSaveDialog) then
+      VideoSaveDialog.Filter := 'AVI Video (*.avi)|*.avi|Matroska Video (*.mkv)|*.mkv';
+    baseCaption := 'Presets/AVI export(mkv)/Undo/Redo';
+  end
   else
   begin
     HasFFmpeg := False;
-    VideoSaveDialog.Filter := 'AVI Video (*.avi)|*.avi';
-    VideoSaveDialog.DefaultExt := 'avi';
-    VideoSaveDialog.FilterIndex := 1;
+    if Assigned(VideoSaveDialog) then
+    begin
+      VideoSaveDialog.Filter := 'AVI Video (*.avi)|*.avi';
+      VideoSaveDialog.DefaultExt := 'avi';
+      VideoSaveDialog.FilterIndex := 1;
+    end;
+    baseCaption := 'Presets/AVI export/Undo/Redo';
+  end;
+
+  if Assigned(Label5) then
+  begin
+    if FFmpegDownloadStatus <> '' then
+    begin
+      Label5.Font.Color := clTeal;
+      Label5.Caption := FFmpegDownloadStatus;
+    end
+    else if FFmpegSearching then
+    begin
+      Label5.Font.Color := clDefault;
+      Label5.Caption := baseCaption + DOT_SUFFIXES[FFmpegAnimStep and 3];
+    end
+    else
+    begin
+      Label5.Caption := baseCaption;
+      if HasFFmpeg then
+        Label5.Font.Color := clBlue
+      else
+        Label5.Font.Color := clDefault;
+    end;
   end;
 end;
 
-procedure TForm1.OnFFmpegDetected(const APath: string);
+procedure TForm1.OnFFmpegDownloadProgress(const AStatus: string);
+begin
+  FFmpegDownloadStatus := AStatus;
+  SyncVideoSaveDialogFilter;
+end;
+
+procedure TForm1.OnFFmpegDownloadFinished(ASuccess: boolean;
+  const APath, AError: string);
 var
   Ini: TIniFile;
 begin
-  if APath = '' then Exit;
-  FFmpegPath := APath;
-  HasFFmpeg := True;
+  FFmpegDownloadStatus := '';
+  if ASuccess and (APath <> '') and FileExists(APath) then
+  begin
+    FFmpegPath := APath;
+    HasFFmpeg := True;
 
-  Ini := TIniFile.Create(GetAppSettingsIniPath);
-  try
-    Ini.WriteString('Tools', 'FFmpegPath', FFmpegPath);
-  finally
-    Ini.Free;
+    Ini := TIniFile.Create(GetAppSettingsIniPath);
+    try
+      Ini.EraseSection('FFmpegCandidates');
+      Ini.WriteInteger('FFmpegCandidates', 'Count', 1);
+      Ini.WriteString('FFmpegCandidates', 'Path0', FFmpegPath);
+      Ini.WriteBool('FFmpegCandidates', 'Verified0', True);
+    finally
+      Ini.Free;
+    end;
+
+    SyncVideoSaveDialogFilter;
+    MessageBox(0,
+      PChar('FFmpeg was downloaded, extracted, and verified in:' + LineEnding +
+            FFmpegPath + LineEnding + LineEnding +
+            'Matroska (.mkv) video export is now enabled!'),
+      PChar('FFmpeg Ready'), MB_ICONINFORMATION);
+  end
+  else
+  begin
+    SyncVideoSaveDialogFilter;
+    if AError <> '' then
+      MessageBox(0, PChar('FFmpeg download failed:' + LineEnding + AError),
+        PChar('FFmpeg Download Error'), MB_ICONWARNING);
+  end;
+end;
+
+procedure TForm1.OnFFmpegSearchFinished(const APaths: TStrings);
+var
+  Ini: TIniFile;
+  i, choice: integer;
+begin
+  FFmpegSearching := False;
+  if Assigned(FFmpegAnimTimer) then
+    FFmpegAnimTimer.Enabled := False;
+
+  if (APaths <> nil) and (APaths.Count > 0) then
+  begin
+    FFmpegPath := APaths[0];
+    HasFFmpeg := True;
+
+    Ini := TIniFile.Create(GetAppSettingsIniPath);
+    try
+      Ini.EraseSection('FFmpegCandidates');
+      Ini.WriteInteger('FFmpegCandidates', 'Count', APaths.Count);
+      for i := 0 to APaths.Count - 1 do
+      begin
+        Ini.WriteString('FFmpegCandidates', 'Path' + IntToStr(i), APaths[i]);
+        Ini.WriteBool('FFmpegCandidates', 'Verified' + IntToStr(i), True);
+      end;
+    finally
+      Ini.Free;
+    end;
+
+    SyncVideoSaveDialogFilter;
+  end
+  else
+  begin
+    SyncVideoSaveDialogFilter;
+    {$IFDEF WINDOWS}
+    choice := MessageBox(0,
+      PChar('FFmpeg was not found on your system.' + LineEnding +
+            'Without FFmpeg, zoom videos can only be exported as uncompressed .avi files.' + LineEnding + LineEnding +
+            'Would you like to automatically download and install FFmpeg into the application folder now to enable compressed .mkv export?'),
+      PChar('Download FFmpeg?'), MB_YESNO or MB_ICONQUESTION);
+    if choice = IDYES then
+    begin
+      FFmpegDownloadStatus := 'Starting FFmpeg download...';
+      SyncVideoSaveDialogFilter;
+      FFmpegDownloadThread := TFFmpegDownloadThread.Create;
+    end;
+    {$ENDIF}
+  end;
+end;
+
+
+procedure TForm1.FFmpegAnimTimerTimer(Sender: TObject);
+begin
+  if not FFmpegSearching then
+  begin
+    FFmpegAnimTimer.Enabled := False;
+    SyncVideoSaveDialogFilter;
+    Exit;
   end;
 
+  FFmpegAnimStep := (FFmpegAnimStep + 1) mod 4; // 0: " ", 1: " .", 2: " ..", 3: " ..."
   SyncVideoSaveDialogFilter;
 end;
+
+
 
 { Error-Free Floating-Point Primitives }
 
@@ -4269,7 +4610,8 @@ end;
 
 procedure TForm1.FormCreate(Sender: TObject);
 var
-  LocalCPU, i: integer;
+  LocalCPU, i, ffCount, ffIdx: integer;
+  candPath: string;
 begin
   {$IFDEF WINDOWS}
  LocalCPU :=GetCPUCount();
@@ -4469,39 +4811,63 @@ begin
   UpdateMiniMap;
   MandelbrotImage.OnMouseWheel := @FractalImageMouseWheel;
   JuliaImage.OnMouseWheel := @FractalImageMouseWheel;
+
   HasFFmpeg := False;
   FFmpegPath := '';
+
   if FileExists(GetAppSettingsIniPath) then
   begin
     with TIniFile.Create(GetAppSettingsIniPath) do
     try
-      FFmpegPath := Trim(ReadString('Tools', 'FFmpegPath', ''));
+      ffCount := ReadInteger('FFmpegCandidates', 'Count', 0);
+      if (ffCount = 0) and (Trim(ReadString('Tools', 'FFmpegPath', '')) <> '') then
+      begin
+        candPath := Trim(ReadString('Tools', 'FFmpegPath', ''));
+        WriteInteger('FFmpegCandidates', 'Count', 1);
+        WriteString('FFmpegCandidates', 'Path0', candPath);
+        WriteBool('FFmpegCandidates', 'Verified0', False);
+        DeleteKey('Tools', 'FFmpegPath');
+        ffCount := 1;
+      end;
+
+      for ffIdx := 0 to ffCount - 1 do
+      begin
+        candPath := Trim(ReadString('FFmpegCandidates', 'Path' + IntToStr(ffIdx), ''));
+        if VerifyFFmpegEncoder(candPath) then
+        begin
+          WriteBool('FFmpegCandidates', 'Verified' + IntToStr(ffIdx), True);
+          if not HasFFmpeg then
+          begin
+            FFmpegPath := candPath;
+            HasFFmpeg := True;
+          end;
+        end
+        else
+          WriteBool('FFmpegCandidates', 'Verified' + IntToStr(ffIdx), False);
+      end;
     finally
       Free;
     end;
   end;
 
-  if (FFmpegPath <> '') and FileExists(FFmpegPath) and
-    VerifyFFmpegEncoder(FFmpegPath) then
-    HasFFmpeg := True
-  else
+  FFmpegSearching := False;
+  FFmpegAnimStep := 0;
+  FFmpegAnimTimer := TTimer.Create(Self);
+  FFmpegAnimTimer.Interval := 500;
+  FFmpegAnimTimer.OnTimer := @FFmpegAnimTimerTimer;
+  FFmpegAnimTimer.Enabled := False;
+
+  // Only start the async search thread if none of the existing .ini entries could be used
+  if not HasFFmpeg then
   begin
-    // Cached path missing or failed test encode -> clear stale entry and re-run async search
-    FFmpegPath := '';
-    if FileExists(GetAppSettingsIniPath) then
-    begin
-      with TIniFile.Create(GetAppSettingsIniPath) do
-      try
-        DeleteKey('Tools', 'FFmpegPath');
-      finally
-        Free;
-      end;
-    end;
+    FFmpegSearching := True;
+    FFmpegAnimTimer.Enabled := True;
     FFmpegThread := TFFmpegFinderThread.Create;
   end;
 
+
   VideoSaveDialog := TSaveDialog.Create(Self);
-  VideoSaveDialog.Title := 'Export 60 FPS Zoom Video';
+  VideoSaveDialog.Title := 'Export Zoom Video';
   VideoSaveDialog.DefaultExt := 'avi';
   VideoSaveDialog.FilterIndex := 1;
   VideoSaveDialog.OnTypeChange := @VideoSaveDialogTypeChange;
@@ -4769,54 +5135,6 @@ begin
       Result[i] := '_';
 end;
 
-function TForm1.BuildProposedVideoFileName(DirChoice: integer): string;
-var
-  formulaTag, dirTag, coordTag, zoomTag: string;
-  centerX, centerY: TQDouble;
-begin
-  case Formula.ItemIndex of
-    1: formulaTag := 'BurningShip';
-    2: formulaTag := 'Tricorn';
-    else
-      formulaTag := 'Mandelbrot';
-  end;
-
-  if DirChoice = mrYes then
-    dirTag := 'ZoomIn'
-  else if DirChoice = mrNo then
-    dirTag := 'ZoomOut'
-  else
-    dirTag := 'RoundTrip';
-
-  if RadioGroup1.ItemIndex = 0 then
-  begin
-    centerX := QDDivDouble(QDAdd(cxminabs, cxmaxabs), 2.0);
-    centerY := QDDivDouble(QDAdd(cyminabs, cymaxabs), 2.0);
-    zoomTag := FloatToStrF(MZoom, ffExponent, 3, 2);
-    coordTag := Format('cx=%s_cy=%s_[%s..%s_%s..%s]',
-      [StripHintFooter(QDToFullString(centerX)),
-      StripHintFooter(QDToFullString(centerY)),
-      FloatToStrF(QDToDouble(cxminabs), ffGeneral, 15, 2),
-      FloatToStrF(QDToDouble(cxmaxabs), ffGeneral, 15, 2),
-      FloatToStrF(QDToDouble(cyminabs), ffGeneral, 15, 2),
-      FloatToStrF(QDToDouble(cymaxabs), ffGeneral, 15, 2)]);
-  end
-  else
-  begin
-    formulaTag := formulaTag + '_Julia';
-    zoomTag := FloatToStrF(QDToDouble(zoom), ffExponent, 3, 2);
-    coordTag := Format('c=(%s,%s)_pan=(%s,%s)',
-      [StripHintFooter(QDToFullString(jcx)), StripHintFooter(QDToFullString(jcy)),
-      StripHintFooter(QDToFullString(moveX)), StripHintFooter(
-      QDToFullString(moveY))]);
-  end;
-
-  Result := SanitizeFilePart(Format('%s_%s_%s_Zoom=%s_60fps',
-    [formulaTag, dirTag, coordTag, zoomTag]));
-
-  if Length(Result) > 180 then
-    SetLength(Result, 180);
-end;
 
 function AbbreviateCoord4(const FullValStr: string): string;
 var
@@ -4983,17 +5301,16 @@ begin
     deepCenterY := QDDivDouble(QDAdd(deepCymin, deepCymax), 2.0);
     deepHalfX := QDDivDouble(QDSub(deepCxmax, deepCxmin), 2.0);
     deepHalfY := QDDivDouble(QDSub(deepCymax, deepCymin), 2.0);
-    if Formula.ItemIndex = 0 then
-      fullCenterX := QDFromDouble(-0.5)
-    else
-      fullCenterX := QDFromDouble(0.0);
-    fullCenterY := QDFromDouble(0.0);
+    // Keep the deep focal point dead-center in the frame throughout the entire zoom
+    fullCenterX := deepCenterX;
+    fullCenterY := deepCenterY;
   end
   else
   begin
-    fullCenterX := QDFromDouble(0.0);
-    fullCenterY := QDFromDouble(0.0);
+    fullCenterX := deepMoveX;
+    fullCenterY := deepMoveY;
   end;
+
 
   CancelBatchExport := False;
   AVI := nil;
@@ -5057,10 +5374,10 @@ begin
       begin
         curHalfX := QDMulDouble(deepHalfX, scaleFactor);
         curHalfY := QDMulDouble(deepHalfY, scaleFactor);
-        curCenterX := QDAdd(deepCenterX,
-          QDMulDouble(QDSub(fullCenterX, deepCenterX), centerWeight));
-        curCenterY := QDAdd(deepCenterY,
-          QDMulDouble(QDSub(fullCenterY, deepCenterY), centerWeight));
+        curCenterX := QDAdd(deepCenterX, QDMulDouble(
+          QDSub(fullCenterX, deepCenterX), centerWeight));
+        curCenterY := QDAdd(deepCenterY, QDMulDouble(
+          QDSub(fullCenterY, deepCenterY), centerWeight));
 
         cxminabs := QDSub(curCenterX, curHalfX);
         cxmaxabs := QDAdd(curCenterX, curHalfX);
@@ -6903,12 +7220,21 @@ begin
   if not FadingOut then
   begin
     Timer1.Enabled := False;
+    if Assigned(FFmpegAnimTimer) then
+      FFmpegAnimTimer.Enabled := False;
     if Assigned(FFmpegThread) then
     begin
       FFmpegThread.InitTerminate;
       FFmpegThread.WaitFor;
       FreeAndNil(FFmpegThread);
     end;
+    if Assigned(FFmpegDownloadThread) then
+    begin
+      FFmpegDownloadThread.InitTerminate;
+      FFmpegDownloadThread.WaitFor;
+      FreeAndNil(FFmpegDownloadThread);
+    end;
+
     CleanupThreads;
     FreeAndNil(OpenCLEngine);
     FreeAndNil(MiniMapBitmap);
