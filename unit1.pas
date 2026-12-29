@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, Buttons,
   StdCtrls, ComCtrls, LCLIntf, LCLType, ActnList, Menus, Math, Types,
-  IniFiles, Clipbrd, unit2, uOpenCLFractal
+  IniFiles, Clipbrd, Process, unit2, FileUtil, uOpenCLFractal
   {$IFDEF UNIX}, initc, ctypes {$ENDIF};
 
 type
@@ -167,6 +167,19 @@ type
     property ColorDensity: double read fJInitParam.ColorDensity
       write fJInitParam.ColorDensity;
   end;
+
+  TFFmpegFinderThread = class(TThread)
+  private
+    fForceTerminate: boolean;
+    fFoundPath: string;
+    function SearchDirRecursive(const BaseDir: string; MaxDepth: integer): string;
+    procedure NotifyFound;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create;
+    procedure InitTerminate;
+  end;
   { TForm1 }
 
   TForm1 = class(TForm)
@@ -175,11 +188,14 @@ type
     BookmarkOpenDialog: TOpenDialog;
     Formula: TComboBox;
     EngineSelection: TComboBox;
+    VideoRenderingLabel: TLabel;
     MiniMapPaintBox: TPaintBox;
     PresetComboBox: TComboBox;
     FilamentColorBtn: TPanel;
     Label5: TLabel;
     BookmarkSaveDialog: TSaveDialog;
+    ExportZoomSeqBtn: TSpeedButton;
+    VideoSaveDialog: TSaveDialog;
     SmoothColorCheckBox: TCheckBox;
     DEMCheckBox: TCheckBox;
     MSSAACheckBox: TCheckBox;
@@ -374,7 +390,15 @@ type
     MiniMapDragStartX: integer;
     MiniMapDragStartY: integer;
     MiniMapLastFormula: integer;
+    HasFFmpeg: boolean;
+    CancelBatchExport: boolean;
+    FFmpegPath: string;
+    FFmpegThread: TFFmpegFinderThread;
 
+    function BuildProposedVideoFileName(DirChoice, VideoFPS: integer): string;
+    procedure SyncVideoSaveDialogFilter;
+    procedure OnFFmpegDetected(const APath: string);
+    function BuildProposedVideoFileName(DirChoice: integer): string;
     function TryRenderOnGPU(targetW, targetH: int64): boolean;
     procedure UpdateHistoryButtons;
     procedure DetectSystemCapabilities;
@@ -400,6 +424,8 @@ type
 
     procedure BuildMiniMapBitmap;
     procedure UpdateMiniMap;
+    procedure VideoSaveDialogTypeChange(Sender: TObject);
+    procedure ExportZoomSeqBtnClick(Sender: TObject);
   public
   end;
 
@@ -426,8 +452,223 @@ type
     ullAvailExtendedVirtual: UInt64;
   end;
 
+
 function GlobalMemoryStatusEx(var lpBuffer: TMemoryStatusEx): LongBool; stdcall; external 'kernel32.dll';
 {$ENDIF}
+
+function GetAppSettingsIniPath: string;
+begin
+  Result := ChangeFileExt(Application.ExeName, '.ini');
+end;
+
+function VerifyFFmpegEncoder(const ExePath: string): boolean;
+var
+  TestOutFile: string;
+  Proc: TProcess;
+begin
+  Result := False;
+  if (ExePath = '') or (not FileExists(ExePath)) then Exit;
+
+  TestOutFile := IncludeTrailingPathDelimiter(GetTempDir) + 'ffmpeg_probe_' +
+    IntToStr(GetTickCount64) + '_' + IntToStr(Random(100000)) + '.mkv';
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := ExePath;
+    Proc.Parameters.Add('-hide_banner');
+    Proc.Parameters.Add('-loglevel');
+    Proc.Parameters.Add('quiet');
+    Proc.Parameters.Add('-y');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add('lavfi');
+    Proc.Parameters.Add('-i');
+    Proc.Parameters.Add('color=c=black:s=16x16:d=0.04:r=25');
+    Proc.Parameters.Add('-frames:v');
+    Proc.Parameters.Add('1');
+    Proc.Parameters.Add('-c:v');
+    Proc.Parameters.Add('libx264');
+    Proc.Parameters.Add(TestOutFile);
+
+    Proc.Options := [poNoConsole, poWaitOnExit, poUsePipes];
+    Proc.ShowWindow := swoHIDE;
+    Proc.Execute;
+
+    Result := (Proc.ExitStatus = 0) and FileExists(TestOutFile);
+  except
+    Result := False;
+  end;
+
+  Proc.Free;
+  if FileExists(TestOutFile) then
+    DeleteFile(TestOutFile);
+end;
+
+
+constructor TFFmpegFinderThread.Create;
+begin
+  inherited Create(True);
+  FreeOnTerminate := False;
+  fForceTerminate := False;
+  fFoundPath := '';
+  Start;
+end;
+
+procedure TFFmpegFinderThread.InitTerminate;
+begin
+  fForceTerminate := True;
+end;
+
+procedure TFFmpegFinderThread.NotifyFound;
+begin
+  if not fForceTerminate then
+    Form1.OnFFmpegDetected(fFoundPath);
+end;
+
+function TFFmpegFinderThread.SearchDirRecursive(const BaseDir: string;
+  MaxDepth: integer): string;
+var
+  SR: TSearchRec;
+  CleanDir, TargetExe, SubPath: string;
+begin
+  Result := '';
+  if fForceTerminate or (MaxDepth < 0) or (BaseDir = '') then Exit;
+
+  CleanDir := IncludeTrailingPathDelimiter(BaseDir);
+  if not DirectoryExists(CleanDir) then Exit;
+
+  {$IFDEF WINDOWS}
+  TargetExe := 'ffmpeg.exe';
+  {$ELSE}
+  TargetExe := 'ffmpeg';
+  {$ENDIF}
+
+  if FileExists(CleanDir + TargetExe) and VerifyFFmpegEncoder(CleanDir + TargetExe) then
+    Exit(CleanDir + TargetExe);
+
+  if MaxDepth = 0 then Exit;
+
+  if FindFirst(CleanDir + '*', faDirectory, SR) = 0 then
+  begin
+    try
+      repeat
+        if fForceTerminate then Break;
+        if ((SR.Attr and faDirectory) <> 0) and (SR.Name <> '.') and
+          (SR.Name <> '..') then
+        begin
+          SubPath := SearchDirRecursive(CleanDir + SR.Name, MaxDepth - 1);
+          if SubPath <> '' then
+            Exit(SubPath);
+        end;
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  end;
+end;
+
+procedure TFFmpegFinderThread.Execute;
+var
+  Candidates: TStringList;
+  i: integer;
+  Found, ExeName, LocalApp, UserProf: string;
+begin
+  {$IFDEF WINDOWS}
+  ExeName := 'ffmpeg.exe';
+  {$ELSE}
+  ExeName := 'ffmpeg';
+  {$ENDIF}
+
+  // 1. Check executable folder and system PATH first
+  Found := ExtractFilePath(Application.ExeName) + ExeName;
+  if VerifyFFmpegEncoder(Found) then
+  begin
+    fFoundPath := Found;
+    Synchronize(@NotifyFound);
+    Exit;
+  end;
+
+  Found := FindDefaultExecutablePath(ExeName);
+  if VerifyFFmpegEncoder(Found) then
+  begin
+    fFoundPath := Found;
+    Synchronize(@NotifyFound);
+    Exit;
+  end;
+
+  // 2. Search well-known installation directories up to 3 levels deep
+  Candidates := TStringList.Create;
+  try
+    {$IFDEF WINDOWS}
+    Candidates.Add('C:\ffmpeg');
+    Candidates.Add('C:\Program Files\ffmpeg');
+    Candidates.Add('C:\Program Files (x86)\ffmpeg');
+    LocalApp := GetEnvironmentVariable('LOCALAPPDATA');
+    if LocalApp <> '' then
+    begin
+      Candidates.Add(LocalApp + '\Microsoft\WinGet\Packages');
+      Candidates.Add(LocalApp + '\Programs');
+    end;
+    UserProf := GetEnvironmentVariable('USERPROFILE');
+    if UserProf <> '' then
+      Candidates.Add(UserProf + '\scoop\apps\ffmpeg');
+    Candidates.Add('C:\ProgramData\chocolatey\lib\ffmpeg');
+    Candidates.Add('C:\Program Files');
+    Candidates.Add('C:\Program Files (x86)');
+    {$ELSE}
+    Candidates.Add('/usr/bin');
+    Candidates.Add('/usr/local/bin');
+    Candidates.Add('/opt');
+    {$ENDIF}
+
+    for i := 0 to Candidates.Count - 1 do
+    begin
+      if fForceTerminate then Exit;
+      Found := SearchDirRecursive(Candidates[i], 3);
+      if Found <> '' then
+      begin
+        fFoundPath := Found;
+        Synchronize(@NotifyFound);
+        Exit;
+      end;
+    end;
+  finally
+    Candidates.Free;
+  end;
+end;
+
+
+procedure TForm1.SyncVideoSaveDialogFilter;
+begin
+  if not Assigned(VideoSaveDialog) then Exit;
+
+  if HasFFmpeg and (FFmpegPath <> '') and FileExists(FFmpegPath) then
+    VideoSaveDialog.Filter := 'AVI Video (*.avi)|*.avi|Matroska Video (*.mkv)|*.mkv'
+  else
+  begin
+    HasFFmpeg := False;
+    VideoSaveDialog.Filter := 'AVI Video (*.avi)|*.avi';
+    VideoSaveDialog.DefaultExt := 'avi';
+    VideoSaveDialog.FilterIndex := 1;
+  end;
+end;
+
+procedure TForm1.OnFFmpegDetected(const APath: string);
+var
+  Ini: TIniFile;
+begin
+  if APath = '' then Exit;
+  FFmpegPath := APath;
+  HasFFmpeg := True;
+
+  Ini := TIniFile.Create(GetAppSettingsIniPath);
+  try
+    Ini.WriteString('Tools', 'FFmpegPath', FFmpegPath);
+  finally
+    Ini.Free;
+  end;
+
+  SyncVideoSaveDialogFilter;
+end;
 
 { Error-Free Floating-Point Primitives }
 
@@ -3818,6 +4059,7 @@ begin
   LoadBookmarkBtn.Enabled := True;
   EngineSelection.Enabled := Assigned(OpenCLEngine) and OpenCLEngine.Available;
   Formula.Enabled := True;
+  ExportZoomSeqBtn.Enabled := True;
   Timer1.Enabled := False;
   Timer1Timer(nil);
   Screen.Cursor := crDefault;
@@ -3848,6 +4090,7 @@ begin
   LoadBookmarkBtn.Enabled := False;
   EngineSelection.Enabled := False;
   Formula.Enabled := False;
+  ExportZoomSeqBtn.Enabled := False;
   Timer1.Enabled := True;
 end;
 
@@ -4195,6 +4438,13 @@ begin
   Label31.Font.Size := 10;
   Label31.AutoSize := True;
   Label31.BringToFront;
+  VideoRenderingLabel.Visible := False;
+  VideoRenderingLabel.Transparent := False;
+  VideoRenderingLabel.Color := $001E1E1E;
+  VideoRenderingLabel.Font.Color := clYellow;
+  VideoRenderingLabel.Font.Style := [fsBold];
+  VideoRenderingLabel.Font.Size := 10;
+  VideoRenderingLabel.AutoSize := True;
 
   Mcx1minLabel.OnMouseUp := @CoordLabelMouseUp;
   Mcx2minLabel.OnMouseUp := @CoordLabelMouseUp;
@@ -4210,6 +4460,7 @@ begin
   JPanYLabel.OnMouseUp := @CoordLabelMouseUp;
   MZoomLabel.OnMouseUp := @CoordLabelMouseUp;
   JZoomLabel.OnMouseUp := @CoordLabelMouseUp;
+  ExportZoomSeqBtn.OnClick := @ExportZoomSeqBtnClick;
 
   MiniMapPaintBox.OnPaint := @MiniMapPaintBoxPaint;
   MiniMapPaintBox.OnMouseDown := @MiniMapPaintBoxMouseDown;
@@ -4218,9 +4469,804 @@ begin
   UpdateMiniMap;
   MandelbrotImage.OnMouseWheel := @FractalImageMouseWheel;
   JuliaImage.OnMouseWheel := @FractalImageMouseWheel;
+  HasFFmpeg := False;
+  FFmpegPath := '';
+  if FileExists(GetAppSettingsIniPath) then
+  begin
+    with TIniFile.Create(GetAppSettingsIniPath) do
+    try
+      FFmpegPath := Trim(ReadString('Tools', 'FFmpegPath', ''));
+    finally
+      Free;
+    end;
+  end;
+
+  if (FFmpegPath <> '') and FileExists(FFmpegPath) and
+    VerifyFFmpegEncoder(FFmpegPath) then
+    HasFFmpeg := True
+  else
+  begin
+    // Cached path missing or failed test encode -> clear stale entry and re-run async search
+    FFmpegPath := '';
+    if FileExists(GetAppSettingsIniPath) then
+    begin
+      with TIniFile.Create(GetAppSettingsIniPath) do
+      try
+        DeleteKey('Tools', 'FFmpegPath');
+      finally
+        Free;
+      end;
+    end;
+    FFmpegThread := TFFmpegFinderThread.Create;
+  end;
+
+  VideoSaveDialog := TSaveDialog.Create(Self);
+  VideoSaveDialog.Title := 'Export 60 FPS Zoom Video';
+  VideoSaveDialog.DefaultExt := 'avi';
+  VideoSaveDialog.FilterIndex := 1;
+  VideoSaveDialog.OnTypeChange := @VideoSaveDialogTypeChange;
+  SyncVideoSaveDialogFilter;
 
 end;
 
+
+type
+  TSimpleAVIWriter = class
+  private
+    fStream: TFileStream;
+    fWidth, fHeight, fFPS, fFrameCount: uint32;
+    fStride, fFrameBytes: uint32;
+    fRiffSizePos, fTotalFramesPos, fStreamLengthPos, fMoviListSizePos,
+    fMoviStartPos: int64;
+    fFrameOffsets: array of uint32;
+  public
+    constructor Create(const FileName: string; Width, Height: integer;
+      FPS: integer = 60);
+    procedure AddBitmapFrame(Bmp: TBitmap);
+    procedure Finish;
+    destructor Destroy; override;
+    procedure RepeatFrame(SourceIndex: integer);
+  end;
+
+constructor TSimpleAVIWriter.Create(const FileName: string; Width, Height, FPS: integer);
+
+  procedure WriteFourCC(const S: ansistring);
+  begin
+    fStream.WriteBuffer(S[1], 4);
+  end;
+
+  procedure WriteU32(V: uint32);
+  begin
+    fStream.WriteBuffer(V, 4);
+  end;
+
+  procedure WriteU16(V: uint16);
+  begin
+    fStream.WriteBuffer(V, 2);
+  end;
+
+var
+  hdrlSizePos, strlSizePos: int64;
+  usPerFrame, maxBytesPerSec: uint32;
+begin
+  inherited Create;
+  fWidth := Width;
+  fHeight := Height;
+  fFPS := FPS;
+  fFrameCount := 0;
+  fStride := ((fWidth * 3 + 3) and not uint32(3));
+  fFrameBytes := fStride * fHeight;
+  usPerFrame := Round(1000000.0 / fFPS);
+  maxBytesPerSec := fFrameBytes * fFPS;
+
+  fStream := TFileStream.Create(FileName, fmCreate);
+
+  // RIFF AVI header
+  WriteFourCC('RIFF');
+  fRiffSizePos := fStream.Position;
+  WriteU32(0);
+  WriteFourCC('AVI ');
+
+  // LIST hdrl
+  WriteFourCC('LIST');
+  hdrlSizePos := fStream.Position;
+  WriteU32(0);
+  WriteFourCC('hdrl');
+
+  // avih (Main AVI Header - 56 bytes)
+  WriteFourCC('avih');
+  WriteU32(56);
+  WriteU32(usPerFrame);
+  WriteU32(maxBytesPerSec);
+  WriteU32(0);
+  WriteU32($10); // AVIF_HASINDEX
+  fTotalFramesPos := fStream.Position;
+  WriteU32(0);
+  WriteU32(0);
+  WriteU32(1);
+  WriteU32(fFrameBytes);
+  WriteU32(fWidth);
+  WriteU32(fHeight);
+  WriteU32(0);
+  WriteU32(0);
+  WriteU32(0);
+  WriteU32(0);
+
+  // LIST strl
+  WriteFourCC('LIST');
+  strlSizePos := fStream.Position;
+  WriteU32(0);
+  WriteFourCC('strl');
+
+  // strh (Stream Header - 56 bytes)
+  WriteFourCC('strh');
+  WriteU32(56);
+  WriteFourCC('vids');
+  WriteFourCC('DIB ');
+  WriteU32(0);
+  WriteU16(0);
+  WriteU16(0);
+  WriteU32(0);
+  WriteU32(1);
+  WriteU32(fFPS);
+  WriteU32(0);
+  fStreamLengthPos := fStream.Position;
+  WriteU32(0);
+  WriteU32(fFrameBytes);
+  WriteU32($FFFFFFFF);
+  WriteU32(0);
+  WriteU16(0);
+  WriteU16(0);
+  WriteU16(fWidth);
+  WriteU16(fHeight);
+
+  // strf (BITMAPINFOHEADER - 40 bytes)
+  WriteFourCC('strf');
+  WriteU32(40);
+  WriteU32(40);
+  WriteU32(fWidth);
+  WriteU32(fHeight);
+  WriteU16(1);
+  WriteU16(24);
+  WriteU32(0); // BI_RGB
+  WriteU32(fFrameBytes);
+  WriteU32(0);
+  WriteU32(0);
+  WriteU32(0);
+  WriteU32(0);
+
+  // Patch strl and hdrl sizes
+  fStream.Position := strlSizePos;
+  WriteU32(uint32(fStream.Size - strlSizePos - 4));
+  fStream.Position := hdrlSizePos;
+  WriteU32(uint32(fStream.Size - hdrlSizePos - 4));
+  fStream.Position := fStream.Size;
+
+  // LIST movi
+  WriteFourCC('LIST');
+  fMoviListSizePos := fStream.Position;
+  WriteU32(0);
+  fMoviStartPos := fStream.Position;
+  WriteFourCC('movi');
+end;
+
+procedure TSimpleAVIWriter.AddBitmapFrame(Bmp: TBitmap);
+var
+  y: integer;
+  rowBuf: array of byte;
+  chunkOffset: uint32;
+  cc: ansistring;
+begin
+  chunkOffset := uint32(fStream.Position - fMoviStartPos);
+  SetLength(fFrameOffsets, fFrameCount + 1);
+  fFrameOffsets[fFrameCount] := chunkOffset;
+
+  cc := '00db';
+  fStream.WriteBuffer(cc[1], 4);
+  fStream.WriteBuffer(fFrameBytes, 4);
+
+  SetLength(rowBuf, fStride);
+  FillChar(rowBuf[0], fStride, 0);
+
+  // DIB AVI stores rows bottom-to-top
+  for y := integer(fHeight) - 1 downto 0 do
+  begin
+    Move(Bmp.ScanLine[y]^, rowBuf[0], fWidth * 3);
+    fStream.WriteBuffer(rowBuf[0], fStride);
+  end;
+
+  Inc(fFrameCount);
+end;
+
+procedure TSimpleAVIWriter.Finish;
+var
+  i: uint32;
+  moviSize, idxSize, totalRiffSize, flags, chunkOffset: uint32;
+  cc: ansistring;
+begin
+  if fStream = nil then Exit;
+  moviSize := uint32(fStream.Position - fMoviStartPos);
+
+  cc := 'idx1';
+  fStream.WriteBuffer(cc[1], 4);
+  idxSize := fFrameCount * 16;
+  fStream.WriteBuffer(idxSize, 4);
+
+  cc := '00db';
+  flags := $10; // AVIIF_KEYFRAME
+  for i := 0 to fFrameCount - 1 do
+  begin
+    chunkOffset := fFrameOffsets[i];
+    fStream.WriteBuffer(cc[1], 4);
+    fStream.WriteBuffer(flags, 4);
+    fStream.WriteBuffer(chunkOffset, 4);
+    fStream.WriteBuffer(fFrameBytes, 4);
+  end;
+
+  totalRiffSize := uint32(fStream.Size - 8);
+
+  fStream.Position := fRiffSizePos;
+  fStream.WriteBuffer(totalRiffSize, 4);
+
+  fStream.Position := fTotalFramesPos;
+  fStream.WriteBuffer(fFrameCount, 4);
+
+  fStream.Position := fStreamLengthPos;
+  fStream.WriteBuffer(fFrameCount, 4);
+
+  fStream.Position := fMoviListSizePos;
+  fStream.WriteBuffer(moviSize, 4);
+
+  FreeAndNil(fStream);
+end;
+
+procedure TSimpleAVIWriter.RepeatFrame(SourceIndex: integer);
+var
+  srcPos, dstPos: int64;
+  chunkOffset: uint32;
+  buf: array of byte;
+  totalChunkBytes: uint32;
+begin
+  if (SourceIndex < 0) or (SourceIndex >= integer(fFrameCount)) then Exit;
+
+  // Each chunk in movi starts at fMoviStartPos + fFrameOffsets[SourceIndex]
+  // and has an 8-byte header ('00db' + fFrameBytes) + fFrameBytes payload
+  srcPos := fMoviStartPos + fFrameOffsets[SourceIndex];
+  dstPos := fStream.Position;
+
+  chunkOffset := uint32(dstPos - fMoviStartPos);
+  SetLength(fFrameOffsets, fFrameCount + 1);
+  fFrameOffsets[fFrameCount] := chunkOffset;
+
+  totalChunkBytes := 8 + fFrameBytes;
+  SetLength(buf, totalChunkBytes);
+
+  fStream.Position := srcPos;
+  fStream.ReadBuffer(buf[0], totalChunkBytes);
+
+  fStream.Position := dstPos;
+  fStream.WriteBuffer(buf[0], totalChunkBytes);
+
+  Inc(fFrameCount);
+end;
+
+destructor TSimpleAVIWriter.Destroy;
+begin
+  Finish;
+  inherited Destroy;
+end;
+
+function SanitizeFilePart(const S: string): string;
+const
+  INVALID_CHARS: set of ansichar =
+    ['\', '/', ':', '*', '?', '"', '<', '>', '|', #10, #13];
+var
+  i: integer;
+begin
+  Result := Trim(S);
+  for i := 1 to Length(Result) do
+    if Result[i] in INVALID_CHARS then
+      Result[i] := '_';
+end;
+
+function TForm1.BuildProposedVideoFileName(DirChoice: integer): string;
+var
+  formulaTag, dirTag, coordTag, zoomTag: string;
+  centerX, centerY: TQDouble;
+begin
+  case Formula.ItemIndex of
+    1: formulaTag := 'BurningShip';
+    2: formulaTag := 'Tricorn';
+    else
+      formulaTag := 'Mandelbrot';
+  end;
+
+  if DirChoice = mrYes then
+    dirTag := 'ZoomIn'
+  else if DirChoice = mrNo then
+    dirTag := 'ZoomOut'
+  else
+    dirTag := 'RoundTrip';
+
+  if RadioGroup1.ItemIndex = 0 then
+  begin
+    centerX := QDDivDouble(QDAdd(cxminabs, cxmaxabs), 2.0);
+    centerY := QDDivDouble(QDAdd(cyminabs, cymaxabs), 2.0);
+    zoomTag := FloatToStrF(MZoom, ffExponent, 3, 2);
+    coordTag := Format('cx=%s_cy=%s_[%s..%s_%s..%s]',
+      [StripHintFooter(QDToFullString(centerX)),
+      StripHintFooter(QDToFullString(centerY)),
+      FloatToStrF(QDToDouble(cxminabs), ffGeneral, 15, 2),
+      FloatToStrF(QDToDouble(cxmaxabs), ffGeneral, 15, 2),
+      FloatToStrF(QDToDouble(cyminabs), ffGeneral, 15, 2),
+      FloatToStrF(QDToDouble(cymaxabs), ffGeneral, 15, 2)]);
+  end
+  else
+  begin
+    formulaTag := formulaTag + '_Julia';
+    zoomTag := FloatToStrF(QDToDouble(zoom), ffExponent, 3, 2);
+    coordTag := Format('c=(%s,%s)_pan=(%s,%s)',
+      [StripHintFooter(QDToFullString(jcx)), StripHintFooter(QDToFullString(jcy)),
+      StripHintFooter(QDToFullString(moveX)), StripHintFooter(
+      QDToFullString(moveY))]);
+  end;
+
+  Result := SanitizeFilePart(Format('%s_%s_%s_Zoom=%s_60fps',
+    [formulaTag, dirTag, coordTag, zoomTag]));
+
+  if Length(Result) > 180 then
+    SetLength(Result, 180);
+end;
+
+function AbbreviateCoord4(const FullValStr: string): string;
+var
+  s: string;
+begin
+  s := Trim(FullValStr);
+  if Length(s) <= 11 then
+    Result := s
+  else
+    Result := Copy(s, 1, 4) + '...' + Copy(s, Length(s) - 3, 4);
+end;
+
+function TForm1.BuildProposedVideoFileName(DirChoice, VideoFPS: integer): string;
+var
+  formulaTag, dirTag, coordTag, zoomTag: string;
+  centerX, centerY: TQDouble;
+begin
+  case Formula.ItemIndex of
+    1: formulaTag := 'BurningShip';
+    2: formulaTag := 'Tricorn';
+    else
+      formulaTag := 'Mandelbrot';
+  end;
+
+  if DirChoice = mrYes then
+    dirTag := 'ZoomIn'
+  else if DirChoice = mrNo then
+    dirTag := 'ZoomOut'
+  else
+    dirTag := 'RoundTrip';
+
+  if RadioGroup1.ItemIndex = 0 then
+  begin
+    centerX := QDDivDouble(QDAdd(cxminabs, cxmaxabs), 2.0);
+    centerY := QDDivDouble(QDAdd(cyminabs, cymaxabs), 2.0);
+    zoomTag := FloatToStrF(MZoom, ffExponent, 3, 2);
+    coordTag := Format('cx=%s_cy=%s_[%s..%s_%s..%s]',
+      [AbbreviateCoord4(StripHintFooter(QDToFullString(centerX))),
+      AbbreviateCoord4(StripHintFooter(QDToFullString(centerY))),
+      AbbreviateCoord4(StripHintFooter(QDToFullString(cxminabs))),
+      AbbreviateCoord4(StripHintFooter(QDToFullString(cxmaxabs))),
+      AbbreviateCoord4(StripHintFooter(QDToFullString(cyminabs))),
+      AbbreviateCoord4(StripHintFooter(QDToFullString(cymaxabs)))]);
+  end
+  else
+  begin
+    formulaTag := formulaTag + '_Julia';
+    zoomTag := FloatToStrF(QDToDouble(zoom), ffExponent, 3, 2);
+    coordTag := Format('c=(%s,%s)_pan=(%s,%s)',
+      [AbbreviateCoord4(StripHintFooter(QDToFullString(jcx))),
+      AbbreviateCoord4(StripHintFooter(QDToFullString(jcy))),
+      AbbreviateCoord4(StripHintFooter(QDToFullString(moveX))),
+      AbbreviateCoord4(StripHintFooter(QDToFullString(moveY)))]);
+  end;
+
+  Result := SanitizeFilePart(Format('%s_%s_%s_Zoom=%s_%dfps',
+    [formulaTag, dirTag, coordTag, zoomTag, VideoFPS]));
+end;
+
+procedure TForm1.VideoSaveDialogTypeChange(Sender: TObject);
+begin
+  if HasFFmpeg and (VideoSaveDialog.FilterIndex = 2) then
+    VideoSaveDialog.DefaultExt := 'mkv'
+  else
+    VideoSaveDialog.DefaultExt := 'avi';
+end;
+
+procedure TForm1.ExportZoomSeqBtnClick(Sender: TObject);
+var
+  framesStr, fpsStr, outFile, ext, tempDir, srcFile, dstFile, errLog: string;
+  numFrames, videoFPS, totalOutputFrames, holdFrames, hIdx, k, idx,
+  mirrorIdx, dirChoice, totalWorkSteps: integer;
+  t, startZoom, scaleFactor, centerWeight, pct, durationSec: double;
+  deepCxmin, deepCxmax, deepCymin, deepCymax: TQDouble;
+  deepCenterX, deepCenterY, fullCenterX, fullCenterY: TQDouble;
+  deepHalfX, deepHalfY, curHalfX, curHalfY, curCenterX, curCenterY: TQDouble;
+  deepZoomQD, deepMoveX, deepMoveY, curZoomQD: TQDouble;
+  origMZoom: extended;
+  isMandel, isMKV, muxOK: boolean;
+  AVI: TSimpleAVIWriter;
+  Png: TPortableNetworkGraphic;
+  curBmp: TBitmap;
+  Proc: TProcess;
+begin
+  if (not ThreadsDone) or Saving then Exit;
+
+  isMandel := (RadioGroup1.ItemIndex = 0);
+  if isMandel then
+    startZoom := MZoom
+  else
+    startZoom := QDToDouble(zoom);
+
+  if startZoom <= 1.05 then
+  begin
+    MessageBox(0,
+      PChar('Zoom into a deeper region first (e.g., 100x to 10^25x) before exporting a zoom video.'),
+      PChar('Zoom Required'), MB_ICONINFORMATION);
+    Exit;
+  end;
+
+  dirChoice := QuestionDlg('Zoom Video Direction',
+    'Select the zoom video sequence mode:', mtConfirmation,
+    [mrYes, 'Zoom-In (1x -> Deep)', mrNo, 'Zoom-Out (Deep -> 1x)',
+    mrAll, 'Both (1x -> Deep -> 1x)', mrCancel, 'Cancel'], 0);
+  if (dirChoice = mrCancel) or (dirChoice = mrNone) then Exit;
+
+  framesStr := '180';
+  if not InputQuery('Export Zoom Video - Frame Count',
+    'Number of unique frames per leg (e.g., 180, 300, 600):', framesStr) then Exit;
+
+  numFrames := StrToIntDef(Trim(framesStr), 0);
+  if (numFrames < 2) or (numFrames > 10000) then
+  begin
+    MessageBox(0, PChar('Please enter a frame count between 2 and 10000.'),
+      PChar('Invalid Frame Count'), MB_ICONWARNING);
+    Exit;
+  end;
+
+  fpsStr := '30';
+  if not InputQuery('Export Zoom Video - Frame Rate (FPS)',
+    'Playback frame rate in FPS (e.g., 15 = slow/long, 24 = cinema, 30 = standard, 60 = fast):',
+    fpsStr) then Exit;
+
+  videoFPS := StrToIntDef(Trim(fpsStr), 0);
+  if (videoFPS < 1) or (videoFPS > 120) then
+  begin
+    MessageBox(0, PChar('Please enter a frame rate between 1 and 120 FPS.'),
+      PChar('Invalid Frame Rate'), MB_ICONWARNING);
+    Exit;
+  end;
+
+  CheckSynchronize;
+  SyncVideoSaveDialogFilter;
+  VideoSaveDialog.Title := Format('Export %d FPS Zoom Video', [videoFPS]);
+  VideoSaveDialog.FileName := BuildProposedVideoFileName(dirChoice, videoFPS);
+
+  if not VideoSaveDialog.Execute then Exit;
+
+  outFile := VideoSaveDialog.FileName;
+  ext := LowerCase(ExtractFileExt(outFile));
+  isMKV := HasFFmpeg and ((ext = '.mkv') or (VideoSaveDialog.FilterIndex = 2));
+  if isMKV then
+  begin
+    if ext <> '.mkv' then outFile := ChangeFileExt(outFile, '.mkv');
+  end
+  else
+  begin
+    if ext <> '.avi' then outFile := ChangeFileExt(outFile, '.avi');
+  end;
+
+  deepCxmin := cxminabs;
+  deepCxmax := cxmaxabs;
+  deepCymin := cyminabs;
+  deepCymax := cymaxabs;
+  origMZoom := MZoom;
+
+  deepZoomQD := zoom;
+  deepMoveX := moveX;
+  deepMoveY := moveY;
+
+  if isMandel then
+  begin
+    deepCenterX := QDDivDouble(QDAdd(deepCxmin, deepCxmax), 2.0);
+    deepCenterY := QDDivDouble(QDAdd(deepCymin, deepCymax), 2.0);
+    deepHalfX := QDDivDouble(QDSub(deepCxmax, deepCxmin), 2.0);
+    deepHalfY := QDDivDouble(QDSub(deepCymax, deepCymin), 2.0);
+    if Formula.ItemIndex = 0 then
+      fullCenterX := QDFromDouble(-0.5)
+    else
+      fullCenterX := QDFromDouble(0.0);
+    fullCenterY := QDFromDouble(0.0);
+  end
+  else
+  begin
+    fullCenterX := QDFromDouble(0.0);
+    fullCenterY := QDFromDouble(0.0);
+  end;
+
+  CancelBatchExport := False;
+  AVI := nil;
+  Png := nil;
+  tempDir := '';
+  muxOK := True;
+  errLog := '';
+
+  holdFrames := videoFPS * 2; // 2-second pause on the deepest zoomed image
+  if dirChoice = mrAll then
+    totalWorkSteps := (numFrames * 2 - 1) + holdFrames
+  else
+    totalWorkSteps := numFrames + holdFrames;
+
+  totalOutputFrames := 0;
+
+  VideoRenderingLabel.Caption :=
+    '  Exporting video: 0.0% (0 / ' + IntToStr(totalWorkSteps) +
+    ' frames) — Esc to cancel  ';
+  VideoRenderingLabel.Visible := True;
+  VideoRenderingLabel.BringToFront;
+  Application.ProcessMessages;
+
+  try
+    if isMKV then
+    begin
+      tempDir := IncludeTrailingPathDelimiter(GetTempDir) + 'FractalZoomMKV_' +
+        IntToStr(GetTickCount64) + PathDelim;
+      ForceDirectories(tempDir);
+      Png := TPortableNetworkGraphic.Create;
+    end
+    else
+    begin
+      if isMandel then
+        AVI := TSimpleAVIWriter.Create(outFile, MandelbrotImage.Width,
+          MandelbrotImage.Height, videoFPS)
+      else
+        AVI := TSimpleAVIWriter.Create(outFile, JuliaImage.Width,
+          JuliaImage.Height, videoFPS);
+    end;
+
+    // Render unique frames once (Zoom-In for mrYes/mrAll, Zoom-Out for mrNo)
+    for idx := 0 to numFrames - 1 do
+    begin
+      if CancelBatchExport then Break;
+
+      if dirChoice = mrNo then
+        k := idx                    // Zoom-Out: deep -> 1x
+      else
+        k := (numFrames - 1) - idx; // Zoom-In & Both: 1x -> deep
+
+      t := k / (numFrames - 1);
+      scaleFactor := Power(startZoom, t);
+
+      if startZoom > 1.000001 then
+        centerWeight := (scaleFactor - 1.0) / (startZoom - 1.0)
+      else
+        centerWeight := t;
+
+      if isMandel then
+      begin
+        curHalfX := QDMulDouble(deepHalfX, scaleFactor);
+        curHalfY := QDMulDouble(deepHalfY, scaleFactor);
+        curCenterX := QDAdd(deepCenterX,
+          QDMulDouble(QDSub(fullCenterX, deepCenterX), centerWeight));
+        curCenterY := QDAdd(deepCenterY,
+          QDMulDouble(QDSub(fullCenterY, deepCenterY), centerWeight));
+
+        cxminabs := QDSub(curCenterX, curHalfX);
+        cxmaxabs := QDAdd(curCenterX, curHalfX);
+        cyminabs := QDSub(curCenterY, curHalfY);
+        cymaxabs := QDAdd(curCenterY, curHalfY);
+        cxmin := cxminabs;
+        cxmax := cxmaxabs;
+        cymin := cyminabs;
+        cymax := cymaxabs;
+        MZoom := origMZoom / scaleFactor;
+      end
+      else
+      begin
+        curZoomQD := QDDivDouble(deepZoomQD, scaleFactor);
+        zoom := curZoomQD;
+        moveX := QDAdd(deepMoveX, QDMulDouble(QDSub(fullCenterX, deepMoveX),
+          centerWeight));
+        moveY := QDAdd(deepMoveY, QDMulDouble(QDSub(fullCenterY, deepMoveY),
+          centerWeight));
+      end;
+
+      UpdateInfo();
+      ThreadsDone := False;
+      BitBtn2Click(nil);
+
+      repeat
+        Application.ProcessMessages;
+        Sleep(5);
+      until ThreadsDone or CancelBatchExport;
+
+      if CancelBatchExport then Break;
+
+      if isMandel then
+        curBmp := MandelbrotImage.Picture.Bitmap
+      else
+        curBmp := JuliaImage.Picture.Bitmap;
+
+      Inc(totalOutputFrames);
+      if isMKV then
+      begin
+        Png.Assign(curBmp);
+        Png.SaveToFile(tempDir + Format('frame_%4.4d.png', [totalOutputFrames]));
+      end
+      else
+        AVI.AddBitmapFrame(curBmp);
+
+      pct := (totalOutputFrames * 100.0) / totalWorkSteps;
+      if isMKV then pct := pct * 0.90;
+      VideoRenderingLabel.Caption :=
+        Format('  Exporting video: %.1f%% (%d / %d frames) — Esc to cancel  ',
+        [pct, totalOutputFrames, totalWorkSteps]);
+      VideoRenderingLabel.BringToFront;
+      Application.ProcessMessages;
+
+      // Hold 2 seconds on the deepest zoomed frame right when it appears:
+      // - For Zoom-Out (mrNo), that is frame 0 (at the start before zooming out)
+      // - For Zoom-In (mrYes) and Both (mrAll), that is frame numFrames - 1 (at peak zoom)
+      if ((dirChoice = mrNo) and (idx = 0)) or
+        ((dirChoice <> mrNo) and (idx = numFrames - 1)) then
+      begin
+        for hIdx := 1 to holdFrames do
+        begin
+          if CancelBatchExport then Break;
+          Inc(totalOutputFrames);
+          if isMKV then
+          begin
+            srcFile := tempDir + 'frame_0001.png';
+            if dirChoice <> mrNo then
+              srcFile := tempDir + Format('frame_%4.4d.png', [numFrames]);
+            dstFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
+            CopyFile(srcFile, dstFile);
+          end
+          else
+            AVI.RepeatFrame(idx);
+
+          pct := (totalOutputFrames * 100.0) / totalWorkSteps;
+          if isMKV then pct := pct * 0.90;
+          VideoRenderingLabel.Caption :=
+            Format('  Exporting video: %.1f%% (%d / %d frames) — Esc to cancel  ',
+            [pct, totalOutputFrames, totalWorkSteps]);
+          VideoRenderingLabel.BringToFront;
+          Application.ProcessMessages;
+        end;
+      end;
+    end;
+
+    // For 2-way (Round-Trip) videos, mirror the already-rendered frames in reverse
+    if (dirChoice = mrAll) and (not CancelBatchExport) then
+    begin
+      for mirrorIdx := numFrames - 2 downto 0 do
+      begin
+        if CancelBatchExport then Break;
+        Inc(totalOutputFrames);
+        if isMKV then
+        begin
+          srcFile := tempDir + Format('frame_%4.4d.png', [mirrorIdx + 1]);
+          dstFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
+          CopyFile(srcFile, dstFile);
+        end
+        else
+          AVI.RepeatFrame(mirrorIdx);
+
+        pct := (totalOutputFrames * 100.0) / totalWorkSteps;
+        if isMKV then pct := pct * 0.90;
+        VideoRenderingLabel.Caption :=
+          Format('  Exporting video: %.1f%% (%d / %d frames) — Esc to cancel  ',
+          [pct, totalOutputFrames, totalWorkSteps]);
+        VideoRenderingLabel.BringToFront;
+        Application.ProcessMessages;
+      end;
+    end;
+
+    if Assigned(AVI) then
+    begin
+      AVI.Finish;
+      FreeAndNil(AVI);
+    end;
+
+    if isMKV and (not CancelBatchExport) then
+    begin
+      VideoRenderingLabel.Caption :=
+        '  Exporting video: 95.0% (Encoding MKV with FFmpeg)...  ';
+      VideoRenderingLabel.BringToFront;
+      Application.ProcessMessages;
+
+      if FileExists(outFile) then
+        DeleteFile(outFile);
+
+      Proc := TProcess.Create(nil);
+      try
+        Proc.Executable := FFmpegPath;
+        Proc.Parameters.Add('-y');
+        Proc.Parameters.Add('-nostdin');
+        Proc.Parameters.Add('-hide_banner');
+        Proc.Parameters.Add('-loglevel');
+        Proc.Parameters.Add('error');
+        Proc.Parameters.Add('-framerate');
+        Proc.Parameters.Add(IntToStr(videoFPS));
+        Proc.Parameters.Add('-i');
+        Proc.Parameters.Add(tempDir + 'frame_%04d.png');
+        Proc.Parameters.Add('-vf');
+        Proc.Parameters.Add('scale=trunc(iw/2)*2:trunc(ih/2)*2');
+        Proc.Parameters.Add('-c:v');
+        Proc.Parameters.Add('libx264');
+        Proc.Parameters.Add('-pix_fmt');
+        Proc.Parameters.Add('yuv420p');
+        Proc.Parameters.Add('-crf');
+        Proc.Parameters.Add('15');
+        Proc.Parameters.Add(outFile);
+        Proc.Options := [poNoConsole, poWaitOnExit];
+        Proc.ShowWindow := swoHIDE;
+        Proc.Execute;
+        muxOK := (Proc.ExitStatus = 0) and FileExists(outFile);
+      except
+        on E: Exception do
+        begin
+          muxOK := False;
+          errLog := E.Message;
+        end;
+      end;
+      Proc.Free;
+      if muxOK then
+      begin
+        VideoRenderingLabel.Caption := '  Exporting video: 100.0% (Complete)  ';
+        Application.ProcessMessages;
+      end;
+      for idx := 1 to totalOutputFrames do
+      begin
+        dstFile := tempDir + Format('frame_%4.4d.png', [idx]);
+        if FileExists(dstFile) then DeleteFile(dstFile);
+      end;
+      RemoveDir(tempDir);
+    end;
+  finally
+    FreeAndNil(AVI);
+    FreeAndNil(Png);
+    VideoRenderingLabel.Visible := False;
+    cxminabs := deepCxmin;
+    cxmaxabs := deepCxmax;
+    cyminabs := deepCymin;
+    cymaxabs := deepCymax;
+    cxmin := cxminabs;
+    cxmax := cxmaxabs;
+    cymin := cyminabs;
+    cymax := cymaxabs;
+    MZoom := origMZoom;
+    zoom := deepZoomQD;
+    moveX := deepMoveX;
+    moveY := deepMoveY;
+    UpdateInfo();
+    BitBtn2Click(nil);
+  end;
+  durationSec := totalOutputFrames / videoFPS;
+  if CancelBatchExport then
+    MessageBox(0, PChar('Video export cancelled.'), PChar('Export Cancelled'),
+      MB_ICONINFORMATION)
+  else if not muxOK then
+    MessageBox(0, PChar('FFmpeg failed to encode the MKV file.' +
+      LineEnding + errLog),
+      PChar('MKV Export Error'), MB_ICONERROR)
+  else
+    MessageBox(0, PChar(Format(
+      'Zoom video (%d frames @ %d FPS, %.1f sec) saved to:%s%s',
+      [totalOutputFrames, videoFPS, durationSec, LineEnding, outFile])),
+      PChar('Video Export Complete'), MB_ICONINFORMATION);
+end;
 
 procedure TForm1.UpdateInfo();
 begin
@@ -4431,7 +5477,12 @@ var
 begin
   // Do not hijack keys while the user is typing in Edit1
   if ActiveControl = Edit1 then Exit;
-
+  if Key = VK_ESCAPE then
+  begin
+    CancelBatchExport := True;
+    Key := 0;
+    Exit;
+  end;
   // Undo / Redo Zoom shortcuts
   if (Key = VK_BACK) or ((Key = Ord('Z')) and (Shift = [ssCtrl])) then
   begin
@@ -5852,6 +6903,12 @@ begin
   if not FadingOut then
   begin
     Timer1.Enabled := False;
+    if Assigned(FFmpegThread) then
+    begin
+      FFmpegThread.InitTerminate;
+      FFmpegThread.WaitFor;
+      FreeAndNil(FFmpegThread);
+    end;
     CleanupThreads;
     FreeAndNil(OpenCLEngine);
     FreeAndNil(MiniMapBitmap);
@@ -5861,6 +6918,7 @@ begin
     FadeTimer.Enabled := True;
   end;
 end;
+
 
 procedure TForm1.BuildMiniMapBitmap;
 const
