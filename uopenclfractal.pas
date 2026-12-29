@@ -122,142 +122,142 @@ implementation
 
 const
   OPENCL_SHARED_HELPERS =
-    'inline float compute_smooth(int iter, int maxIter, float mag2) {' +
-    LineEnding + '  if (iter >= maxIter) return (float)maxIter;' +
-    LineEnding + '  if (mag2 <= 1.0f) return (float)iter;' + LineEnding +
+    'inline float compute_smooth(int iter, int maxIter, float mag2) {' + LineEnding +
+    '  if (iter >= maxIter) return (float)maxIter;' + LineEnding +
+    '  if (mag2 <= 1.0f) return (float)iter;' + LineEnding +
     '  float logZn = 0.5f * log(mag2) * 1.44269504f;' + LineEnding +
-    '  float nu = (logZn <= 0.0f) ? (float)iter : ((float)iter + 1.0f - log(logZn) * 1.44269504f);'
-    + LineEnding + '  if (nu < 0.0f) nu = 0.0f;' + LineEnding +
+    '  float nu = (logZn <= 0.0f) ? (float)iter : ((float)iter + 1.0f - log(logZn) * 1.44269504f);' + LineEnding +
+    '  if (nu < 0.0f) nu = 0.0f;' + LineEnding +
     '  if (nu > maxIter - 0.001f) nu = maxIter - 0.001f;' + LineEnding +
-    '  return nu;' + LineEnding + '}' + LineEnding +
-    'inline float compute_dem(float magZ2, float magDZ2, float pixelSize) {' +
-    LineEnding + '  if (magDZ2 <= 0.0f || pixelSize <= 0.0f) return 1.0f;' +
-    LineEnding + '  float magZ = sqrt(magZ2);' + LineEnding +
+    '  return nu;' + LineEnding +
+    '}' + LineEnding +
+    'inline float compute_dem(float magZ2, float magDZ2, float pixelSize) {' + LineEnding +
+    '  if (magDZ2 <= 0.0f || pixelSize <= 0.0f) return 1.0f;' + LineEnding +
+    '  float magZ = sqrt(magZ2);' + LineEnding +
     '  float magDZ = sqrt(magDZ2);' + LineEnding +
-    '  float distPixels = (2.0f * magZ * log(magZ)) / (magDZ * pixelSize);' +
-    LineEnding + '  if (distPixels >= 0.65f) return 1.0f;' + LineEnding +
+    '  float distPixels = (2.0f * magZ * log(magZ)) / (magDZ * pixelSize);' + LineEnding +
+    '  if (distPixels >= 0.65f) return 1.0f;' + LineEnding +
     '  if (distPixels <= 0.0f) return 0.0f;' + LineEnding +
-    '  float t = distPixels / 0.65f;' + LineEnding + '  return t * t;' +
-    LineEnding + '}' + LineEnding;
+    '  float t = distPixels / 0.65f;' + LineEnding +
+    '  return t * t;' + LineEnding +
+    '}' + LineEnding;
 
   // Full 64-bit double kernel for discrete GPUs
   OPENCL_KERNEL_FP64_SRC =
     '#pragma OPENCL EXTENSION cl_khr_fp64 : enable' + LineEnding +
-    OPENCL_SHARED_HELPERS + '__kernel void mandelbrot_gpu(' +
-    LineEnding + '  const int width, const int height, const int maxIter,' +
-    LineEnding + '  const int usePerturb, const int useDEM, const int formulaType,' +
-    LineEnding + '  const double startRe, const double startIm,' +
-    LineEnding + '  const double stepRe, const double stepIm,' +
-    LineEnding + '  const double invScale, const double dScale,' +
-    LineEnding + '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,'
-    + LineEnding + '  const double skipARe, const double skipAIm,' +
-    LineEnding + '  const double skipBRe, const double skipBIm,' +
-    LineEnding + '  const double skipCRe, const double skipCIm,' +
-    LineEnding + '  __global int* outIter, __global float* outSmooth, __global float* outDEM)'
-    + LineEnding + '{' + LineEnding + '  int x = get_global_id(0);' +
-    LineEnding + '  int y = get_global_id(1);' + LineEnding +
+    OPENCL_SHARED_HELPERS +
+    '__kernel void mandelbrot_gpu(' + LineEnding +
+    '  const int width, const int height, const int maxIter,' + LineEnding +
+    '  const int usePerturb, const int useDEM, const int formulaType,' + LineEnding +
+    '  const double startRe, const double startIm,' + LineEnding +
+    '  const double stepRe, const double stepIm,' + LineEnding +
+    '  const double invScale, const double dScale,' + LineEnding +
+    '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,' + LineEnding +
+    '  const double skipARe, const double skipAIm,' + LineEnding +
+    '  const double skipBRe, const double skipBIm,' + LineEnding +
+    '  const double skipCRe, const double skipCIm,' + LineEnding +
+    '  __global int* outIter, __global float* outSmooth, __global float* outDEM)' + LineEnding +
+    '{' + LineEnding +
+    '  int x = get_global_id(0);' + LineEnding +
+    '  int y = get_global_id(1);' + LineEnding +
     '  if (x >= width || y >= height) return;' + LineEnding +
     '  int idx = y * width + x;' + LineEnding +
     '  double cRe = startRe + (double)x * stepRe;' + LineEnding +
     '  double cIm = startIm + (double)y * stepIm;' + LineEnding +
     '  outDEM[idx] = 1.0f;' + LineEnding +
     '  if (!usePerturb || formulaType != 0) {' + LineEnding +
-    '    if (formulaType == 0) {' + LineEnding + '      double cy2 = cIm * cIm;' +
-    LineEnding + '      double dx = cRe + 1.0;' + LineEnding +
-    '      if (dx * dx + cy2 < 0.0625) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
-    +
-    LineEnding + '      dx = cRe - 0.25;' + LineEnding +
+    '    if (formulaType == 0) {' + LineEnding +
+    '      double cy2 = cIm * cIm;' + LineEnding +
+    '      double dx = cRe + 1.0;' + LineEnding +
+    '      if (dx * dx + cy2 < 0.0625) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }' + LineEnding +
+    '      dx = cRe - 0.25;' + LineEnding +
     '      double q = dx * dx + cy2;' + LineEnding +
-    '      if (q * (q + dx) < 0.25 * cy2) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
-    +
-    LineEnding + '    }' + LineEnding +
-    '    double zx = 0.0, zy = 0.0, zx2 = 0.0, zy2 = 0.0, dzx = 0.0, dzy = 0.0;' +
-    LineEnding + '    int iter = 0;' + LineEnding +
+    '      if (q * (q + dx) < 0.25 * cy2) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }' + LineEnding +
+    '    }' + LineEnding +
+    '    double zx = 0.0, zy = 0.0, zx2 = 0.0, zy2 = 0.0, dzx = 0.0, dzy = 0.0;' + LineEnding +
+    '    int iter = 0;' + LineEnding +
     '    while (iter < maxIter && (zx2 + zy2) < 256.0) {' + LineEnding +
-    '      double ax = (formulaType == 1) ? fabs(zx) : zx;' +
-    LineEnding + '      double ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);'
-    +
-    LineEnding + '      if (useDEM) {' + LineEnding +
-    '        double tmpD = 2.0 * (ax * dzx - ay * dzy) + 1.0;' +
-    LineEnding + '        dzy = 2.0 * (ax * dzy + ay * dzx);' +
-    LineEnding + '        dzx = tmpD;' + LineEnding + '      }' +
-    LineEnding + '      zy = 2.0 * ax * ay + cIm;' + LineEnding +
+    '      double ax = (formulaType == 1) ? fabs(zx) : zx;' + LineEnding +
+    '      double ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);' + LineEnding +
+    '      if (useDEM) {' + LineEnding +
+    '        double tmpD = 2.0 * (ax * dzx - ay * dzy) + 1.0;' + LineEnding +
+    '        dzy = 2.0 * (ax * dzy + ay * dzx);' + LineEnding +
+    '        dzx = tmpD;' + LineEnding +
+    '      }' + LineEnding +
+    '      zy = 2.0 * ax * ay + cIm;' + LineEnding +
     '      zx = ax * ax - ay * ay + cRe;' + LineEnding +
-    '      zx2 = zx * zx; zy2 = zy * zy;' + LineEnding + '      iter++;' +
-    LineEnding + '    }' + LineEnding + '    outIter[idx] = iter;' +
-    LineEnding + '    outSmooth[idx] = compute_smooth(iter, maxIter, (float)(zx2 + zy2));'
-    + LineEnding +
-    '    if (useDEM && iter < maxIter) outDEM[idx] = compute_dem((float)(zx2 + zy2), (float)(dzx * dzx + dzy * dzy), (float)fabs(stepRe));'
-    +
-    LineEnding + '    return;' + LineEnding + '  }' + LineEnding +
+    '      zx2 = zx * zx; zy2 = zy * zy;' + LineEnding +
+    '      iter++;' + LineEnding +
+    '    }' + LineEnding +
+    '    outIter[idx] = iter;' + LineEnding +
+    '    outSmooth[idx] = compute_smooth(iter, maxIter, (float)(zx2 + zy2));' + LineEnding +
+    '    if (useDEM && iter < maxIter) outDEM[idx] = compute_dem((float)(zx2 + zy2), (float)(dzx * dzx + dzy * dzy), (float)fabs(stepRe));' + LineEnding +
+    '    return;' + LineEnding +
+    '  }' + LineEnding +
     '  double dcRe = cRe * invScale;' + LineEnding +
     '  double dcIm = cIm * invScale;' + LineEnding +
-    '  double dzRe = 0.0, dzIm = 0.0, derRe = 0.0, derIm = 0.0;' +
-    LineEnding + '  int iter = 0;' + LineEnding + '  if (skipIter > 0) {' +
-    LineEnding + '    double rRe = cRe, rIm = cIm;' + LineEnding +
+    '  double dzRe = 0.0, dzIm = 0.0, derRe = 0.0, derIm = 0.0;' + LineEnding +
+    '  int iter = 0;' + LineEnding +
+    '  if (skipIter > 0) {' + LineEnding +
+    '    double rRe = cRe, rIm = cIm;' + LineEnding +
     '    double d2Re = rRe * rRe - rIm * rIm;' + LineEnding +
     '    double d2Im = 2.0 * rRe * rIm;' + LineEnding +
     '    double d3Re = d2Re * rRe - d2Im * rIm;' + LineEnding +
     '    double d3Im = d2Re * rIm + d2Im * rRe;' + LineEnding +
-    '    double sRe = (skipARe * rRe - skipAIm * rIm) + (skipBRe * d2Re - skipBIm * d2Im) + (skipCRe * d3Re - skipCIm * d3Im);'
-    +
-    LineEnding +
-    '    double sIm = (skipARe * rIm + skipAIm * rRe) + (skipBRe * d2Im + skipBIm * d2Re) + (skipCRe * d3Im + skipCIm * d3Re);'
-    +
-    LineEnding + '    dzRe = sRe * invScale;' + LineEnding +
-    '    dzIm = sIm * invScale;' + LineEnding + '    if (useDEM) {' +
-    LineEnding +
-    '      derRe = skipARe + 2.0 * (skipBRe * rRe - skipBIm * rIm) + 3.0 * (skipCRe * d2Re - skipCIm * d2Im);'
-    +
-    LineEnding +
-    '      derIm = skipAIm + 2.0 * (skipBRe * rIm + skipBIm * rRe) + 3.0 * (skipCRe * d2Im + skipCIm * d2Re);'
-    +
-    LineEnding + '    }' + LineEnding + '    iter = skipIter;' +
-    LineEnding + '  }' + LineEnding + '  while (iter < maxIter) {' +
-    LineEnding +
-    '    if (iter > maxRefIter) { outIter[idx] = -1; outSmooth[idx] = (float)maxIter; return; }'
-    + LineEnding + '    float2 zRefF = refOrbit[iter];' + LineEnding +
+    '    double sRe = (skipARe * rRe - skipAIm * rIm) + (skipBRe * d2Re - skipBIm * d2Im) + (skipCRe * d3Re - skipCIm * d3Im);' + LineEnding +
+    '    double sIm = (skipARe * rIm + skipAIm * rRe) + (skipBRe * d2Im + skipBIm * d2Re) + (skipCRe * d3Im + skipCIm * d3Re);' + LineEnding +
+    '    dzRe = sRe * invScale;' + LineEnding +
+    '    dzIm = sIm * invScale;' + LineEnding +
+    '    if (useDEM) {' + LineEnding +
+    '      derRe = skipARe + 2.0 * (skipBRe * rRe - skipBIm * rIm) + 3.0 * (skipCRe * d2Re - skipCIm * d2Im);' + LineEnding +
+    '      derIm = skipAIm + 2.0 * (skipBRe * rIm + skipBIm * rRe) + 3.0 * (skipCRe * d2Im + skipCIm * d2Re);' + LineEnding +
+    '    }' + LineEnding +
+    '    iter = skipIter;' + LineEnding +
+    '  }' + LineEnding +
+    '  while (iter < maxIter) {' + LineEnding +
+    '    if (iter > maxRefIter) { outIter[idx] = -1; outSmooth[idx] = (float)maxIter; return; }' + LineEnding +
+    '    float2 zRefF = refOrbit[iter];' + LineEnding +
     '    double zRefX = (double)zRefF.x;' + LineEnding +
     '    double zRefY = (double)zRefF.y;' + LineEnding +
     '    double fullRe = zRefX + dzRe * dScale;' + LineEnding +
     '    double fullIm = zRefY + dzIm * dScale;' + LineEnding +
     '    double mag2 = fullRe * fullRe + fullIm * fullIm;' + LineEnding +
-    '    if (mag2 >= 256.0) {' + LineEnding + '      outIter[idx] = iter;' +
-    LineEnding + '      outSmooth[idx] = compute_smooth(iter, maxIter, (float)mag2);' +
-    LineEnding +
-    '      if (useDEM) outDEM[idx] = compute_dem((float)mag2, (float)(derRe * derRe + derIm * derIm), (float)fabs(stepRe));'
-    +
-    LineEnding + '      return;' + LineEnding + '    }' + LineEnding +
+    '    if (mag2 >= 256.0) {' + LineEnding +
+    '      outIter[idx] = iter;' + LineEnding +
+    '      outSmooth[idx] = compute_smooth(iter, maxIter, (float)mag2);' + LineEnding +
+    '      if (useDEM) outDEM[idx] = compute_dem((float)mag2, (float)(derRe * derRe + derIm * derIm), (float)fabs(stepRe));' + LineEnding +
+    '      return;' + LineEnding +
+    '    }' + LineEnding +
     '    double refMag2 = zRefX * zRefX + zRefY * zRefY;' + LineEnding +
-    '    if (refMag2 > 1e-12 && mag2 < refMag2 * 1e-12) { outIter[idx] = -1; outSmooth[idx] = (float)maxIter; return; }'
-    +
-    LineEnding + '    if (useDEM) {' + LineEnding +
-    '      double nextDerRe = 2.0 * (fullRe * derRe - fullIm * derIm) + 1.0;' +
-    LineEnding + '      derIm = 2.0 * (fullRe * derIm + fullIm * derRe);' +
-    LineEnding + '      derRe = nextDerRe;' + LineEnding + '    }' +
-    LineEnding +
-    '    double nextRe = 2.0 * (zRefX * dzRe - zRefY * dzIm) + dScale * (dzRe * dzRe - dzIm * dzIm) + dcRe;'
-    +
-    LineEnding +
-    '    double nextIm = 2.0 * (zRefX * dzIm + zRefY * dzRe) + dScale * (2.0 * dzRe * dzIm) + dcIm;'
-    +
-    LineEnding + '    dzRe = nextRe; dzIm = nextIm;' + LineEnding +
-    '    iter++;' + LineEnding + '  }' + LineEnding +
-    '  outIter[idx] = maxIter;' + LineEnding + '  outSmooth[idx] = (float)maxIter;' +
-    LineEnding + '}' + LineEnding + '__kernel void julia_gpu(' +
-    LineEnding + '  const int width, const int height, const int maxIter,' +
-    LineEnding + '  const int usePerturb, const int useDEM, const int formulaType,' +
-    LineEnding + '  const double jcx, const double jcy,' + LineEnding +
+    '    if (refMag2 > 1e-12 && mag2 < refMag2 * 1e-12) { outIter[idx] = -1; outSmooth[idx] = (float)maxIter; return; }' + LineEnding +
+    '    if (useDEM) {' + LineEnding +
+    '      double nextDerRe = 2.0 * (fullRe * derRe - fullIm * derIm) + 1.0;' + LineEnding +
+    '      derIm = 2.0 * (fullRe * derIm + fullIm * derRe);' + LineEnding +
+    '      derRe = nextDerRe;' + LineEnding +
+    '    }' + LineEnding +
+    '    double nextRe = 2.0 * (zRefX * dzRe - zRefY * dzIm) + dScale * (dzRe * dzRe - dzIm * dzIm) + dcRe;' + LineEnding +
+    '    double nextIm = 2.0 * (zRefX * dzIm + zRefY * dzRe) + dScale * (2.0 * dzRe * dzIm) + dcIm;' + LineEnding +
+    '    dzRe = nextRe; dzIm = nextIm;' + LineEnding +
+    '    iter++;' + LineEnding +
+    '  }' + LineEnding +
+    '  outIter[idx] = maxIter;' + LineEnding +
+    '  outSmooth[idx] = (float)maxIter;' + LineEnding +
+    '}' + LineEnding +
+    '__kernel void julia_gpu(' + LineEnding +
+    '  const int width, const int height, const int maxIter,' + LineEnding +
+    '  const int usePerturb, const int useDEM, const int formulaType,' + LineEnding +
+    '  const double jcx, const double jcy,' + LineEnding +
     '  const double startRe, const double startIm,' + LineEnding +
     '  const double stepRe, const double stepIm,' + LineEnding +
     '  const double invScale, const double dScale,' + LineEnding +
-    '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,' +
-    LineEnding + '  const double skipARe, const double skipAIm,' +
-    LineEnding + '  const double skipBRe, const double skipBIm,' +
-    LineEnding + '  const double skipCRe, const double skipCIm,' +
-    LineEnding + '  __global int* outIter, __global float* outSmooth, __global float* outDEM)'
-    + LineEnding + '{' + LineEnding + '  int x = get_global_id(0);' +
-    LineEnding + '  int y = get_global_id(1);' + LineEnding +
+    '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,' + LineEnding +
+    '  const double skipARe, const double skipAIm,' + LineEnding +
+    '  const double skipBRe, const double skipBIm,' + LineEnding +
+    '  const double skipCRe, const double skipCIm,' + LineEnding +
+    '  __global int* outIter, __global float* outSmooth, __global float* outDEM)' + LineEnding +
+    '{' + LineEnding +
+    '  int x = get_global_id(0);' + LineEnding +
+    '  int y = get_global_id(1);' + LineEnding +
     '  if (x >= width || y >= height) return;' + LineEnding +
     '  int idx = y * width + x;' + LineEnding +
     '  double z0Re = startRe + (double)x * stepRe;' + LineEnding +
@@ -266,104 +266,187 @@ const
     '  if (!usePerturb || formulaType != 0) {' + LineEnding +
     '    double zx = z0Re, zy = z0Im, dzx = 1.0, dzy = 0.0;' + LineEnding +
     '    int iter = 0;' + LineEnding +
-    '    while (iter < maxIter && (zx * zx + zy * zy) < 256.0) {' +
-    LineEnding + '      double ax = (formulaType == 1) ? fabs(zx) : zx;' +
-    LineEnding + '      double ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);'
-    +
-    LineEnding + '      if (useDEM) {' + LineEnding +
+    '    while (iter < maxIter && (zx * zx + zy * zy) < 256.0) {' + LineEnding +
+    '      double ax = (formulaType == 1) ? fabs(zx) : zx;' + LineEnding +
+    '      double ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);' + LineEnding +
+    '      if (useDEM) {' + LineEnding +
     '        double tmpD = 2.0 * (ax * dzx - ay * dzy);' + LineEnding +
     '        dzy = 2.0 * (ax * dzy + ay * dzx);' + LineEnding +
-    '        dzx = tmpD;' + LineEnding + '      }' + LineEnding +
+    '        dzx = tmpD;' + LineEnding +
+    '      }' + LineEnding +
     '      double tmp = ax * ax - ay * ay + jcx;' + LineEnding +
-    '      zy = 2.0 * ax * ay + jcy;' + LineEnding + '      zx = tmp;' +
-    LineEnding + '      iter++;' + LineEnding + '    }' + LineEnding +
+    '      zy = 2.0 * ax * ay + jcy;' + LineEnding +
+    '      zx = tmp;' + LineEnding +
+    '      iter++;' + LineEnding +
+    '    }' + LineEnding +
     '    outIter[idx] = iter;' + LineEnding +
-    '    outSmooth[idx] = compute_smooth(iter, maxIter, (float)(zx * zx + zy * zy));' +
-    LineEnding +
-    '    if (useDEM && iter < maxIter) outDEM[idx] = compute_dem((float)(zx * zx + zy * zy), (float)(dzx * dzx + dzy * dzy), (float)fabs(stepRe));' + LineEnding + '    return;' + LineEnding + '  }' + LineEnding + '  double dzRe = z0Re * invScale, dzIm = z0Im * invScale;' + LineEnding + '  double derRe = 1.0, derIm = 0.0;' + LineEnding + '  int iter = 0;' + LineEnding + '  if (skipIter > 0) {' + LineEnding + '    double rRe = z0Re, rIm = z0Im;' + LineEnding + '    double d2Re = rRe * rRe - rIm * rIm;' + LineEnding + '    double d2Im = 2.0 * rRe * rIm;' + LineEnding + '    double d3Re = d2Re * rRe - d2Im * rIm;' + LineEnding + '    double d3Im = d2Re * rIm + d2Im * rRe;' + LineEnding + '    double sRe = (skipARe * rRe - skipAIm * rIm) + (skipBRe * d2Re - skipBIm * d2Im) + (skipCRe * d3Re - skipCIm * d3Im);' + LineEnding + '    double sIm = (skipARe * rIm + skipAIm * rRe) + (skipBRe * d2Im + skipBIm * d2Re) + (skipCRe * d3Im + skipCIm * d3Re);' + LineEnding + '    dzRe = sRe * invScale;' + LineEnding + '    dzIm = sIm * invScale;' + LineEnding + '    if (useDEM) {' + LineEnding + '      derRe = skipARe + 2.0 * (skipBRe * rRe - skipBIm * rIm) + 3.0 * (skipCRe * d2Re - skipCIm * d2Im);' + LineEnding + '      derIm = skipAIm + 2.0 * (skipBRe * rIm + skipBIm * rRe) + 3.0 * (skipCRe * d2Im + skipCIm * d2Re);' + LineEnding + '    }' + LineEnding + '    iter = skipIter;' + LineEnding + '  }' + LineEnding + '  while (iter < maxIter) {' + LineEnding + '    if (iter > maxRefIter) {' + LineEnding + '      while (iter < maxIter && (dzRe * dzRe + dzIm * dzIm) < 256.0) {' + LineEnding + '        if (useDEM) {' + LineEnding + '          double tmpD = 2.0 * (dzRe * derRe - dzIm * derIm);' + LineEnding + '          derIm = 2.0 * (dzRe * derIm + dzIm * derRe);' + LineEnding + '          derRe = tmpD;' + LineEnding + '        }' + LineEnding + '        double tmp = dzRe * dzRe - dzIm * dzIm + jcx;' + LineEnding + '        dzIm = 2.0 * dzRe * dzIm + jcy;' + LineEnding + '        dzRe = tmp;' + LineEnding + '        iter++;' + LineEnding + '      }' + LineEnding + '      outIter[idx] = iter;' + LineEnding + '      outSmooth[idx] = compute_smooth(iter, maxIter, (float)(dzRe * dzRe + dzIm * dzIm));' + LineEnding + '      if (useDEM && iter < maxIter) outDEM[idx] = compute_dem((float)(dzRe * dzRe + dzIm * dzIm), (float)(derRe * derRe + derIm * derIm), (float)fabs(stepRe));' + LineEnding + '      return;' + LineEnding + '    }' + LineEnding + '    float2 zRefF = refOrbit[iter];' + LineEnding + '    double zRefX = (double)zRefF.x;' + LineEnding + '    double zRefY = (double)zRefF.y;' + LineEnding + '    double fullRe = zRefX + dzRe * dScale;' + LineEnding + '    double fullIm = zRefY + dzIm * dScale;' + LineEnding + '    double mag2 = fullRe * fullRe + fullIm * fullIm;' + LineEnding + '    if (mag2 >= 256.0) {' + LineEnding + '      outIter[idx] = iter;' + LineEnding + '      outSmooth[idx] = compute_smooth(iter, maxIter, (float)mag2);' + LineEnding + '      if (useDEM) outDEM[idx] = compute_dem((float)mag2, (float)(derRe * derRe + derIm * derIm), (float)fabs(stepRe));' + LineEnding + '      return;' + LineEnding + '    }' + LineEnding + '    double refMag2 = zRefX * zRefX + zRefY * zRefY;' + LineEnding + '    if (refMag2 > 1e-12 && mag2 < refMag2 * 1e-12) { outIter[idx] = -1; outSmooth[idx] = (float)maxIter; return; }' + LineEnding + '    if (useDEM) {' + LineEnding + '      double nextDerRe = 2.0 * (fullRe * derRe - fullIm * derIm);' + LineEnding + '      derIm = 2.0 * (fullRe * derIm + fullIm * derRe);' + LineEnding + '      derRe = nextDerRe;' + LineEnding + '    }' + LineEnding + '    double nextRe = 2.0 * (zRefX * dzRe - zRefY * dzIm) + dScale * (dzRe * dzRe - dzIm * dzIm);' + LineEnding + '    double nextIm = 2.0 * (zRefX * dzIm + zRefY * dzRe) + dScale * (2.0 * dzRe * dzIm);' + LineEnding + '    dzRe = nextRe; dzIm = nextIm;' + LineEnding + '    iter++;' + LineEnding + '    if (iter > maxRefIter) {' + LineEnding + '      if (useDEM) {' + LineEnding + '        double tmpD = 2.0 * (fullRe * derRe - fullIm * derIm);' + LineEnding + '        derIm = 2.0 * (fullRe * derIm + fullIm * derRe);' + LineEnding + '        derRe = tmpD;' + LineEnding + '      }' + LineEnding + '      dzRe = fullRe; dzIm = fullIm;' + LineEnding + '      double tmp = dzRe * dzRe - dzIm * dzIm + jcx;' + LineEnding + '      dzIm = 2.0 * dzRe * dzIm + jcy;' + LineEnding + '      dzRe = tmp;' + LineEnding + '    }' + LineEnding + '  }' + LineEnding + '  outIter[idx] = maxIter;' + LineEnding + '  outSmooth[idx] = (float)maxIter;' + LineEnding + '}';
-  // Pure fp32 (float) kernel for Intel integrated GPUs without fp64 hardware
-  OPENCL_KERNEL_FP32_SRC =
-    OPENCL_SHARED_HELPERS + '__kernel void mandelbrot_gpu(' +
-    LineEnding + '  const int width, const int height, const int maxIter,' +
-    LineEnding + '  const int usePerturb, const int useDEM, const int formulaType,' +
-    LineEnding + '  const float startRe, const float startIm,' +
-    LineEnding + '  const float stepRe, const float stepIm,' + LineEnding +
+    '    outSmooth[idx] = compute_smooth(iter, maxIter, (float)(zx * zx + zy * zy));' + LineEnding +
+    '    if (useDEM && iter < maxIter) outDEM[idx] = compute_dem((float)(zx * zx + zy * zy), (float)(dzx * dzx + dzy * dzy), (float)fabs(stepRe));' + LineEnding +
+    '    return;' + LineEnding +
+    '  }' + LineEnding +
+    '  double dzRe = z0Re * invScale, dzIm = z0Im * invScale;' + LineEnding +
+    '  double derRe = 1.0, derIm = 0.0;' + LineEnding +
+    '  int iter = 0;' + LineEnding +
+    '  if (skipIter > 0) {' + LineEnding +
+    '    double rRe = z0Re, rIm = z0Im;' + LineEnding +
+    '    double d2Re = rRe * rRe - rIm * rIm;' + LineEnding +
+    '    double d2Im = 2.0 * rRe * rIm;' + LineEnding +
+    '    double d3Re = d2Re * rRe - d2Im * rIm;' + LineEnding +
+    '    double d3Im = d2Re * rIm + d2Im * rRe;' + LineEnding +
+    '    double sRe = (skipARe * rRe - skipAIm * rIm) + (skipBRe * d2Re - skipBIm * d2Im) + (skipCRe * d3Re - skipCIm * d3Im);' + LineEnding +
+    '    double sIm = (skipARe * rIm + skipAIm * rRe) + (skipBRe * d2Im + skipBIm * d2Re) + (skipCRe * d3Im + skipCIm * d3Re);' + LineEnding +
+    '    dzRe = sRe * invScale;' + LineEnding +
+    '    dzIm = sIm * invScale;' + LineEnding +
+    '    if (useDEM) {' + LineEnding +
+    '      derRe = skipARe + 2.0 * (skipBRe * rRe - skipBIm * rIm) + 3.0 * (skipCRe * d2Re - skipCIm * d2Im);' + LineEnding +
+    '      derIm = skipAIm + 2.0 * (skipBRe * rIm + skipBIm * rRe) + 3.0 * (skipCRe * d2Im + skipCIm * d2Re);' + LineEnding +
+    '    }' + LineEnding +
+    '    iter = skipIter;' + LineEnding +
+    '  }' + LineEnding +
+    '  while (iter < maxIter) {' + LineEnding +
+    '    if (iter > maxRefIter) {' + LineEnding +
+    '      while (iter < maxIter && (dzRe * dzRe + dzIm * dzIm) < 256.0) {' + LineEnding +
+    '        if (useDEM) {' + LineEnding +
+    '          double tmpD = 2.0 * (dzRe * derRe - dzIm * derIm);' + LineEnding +
+    '          derIm = 2.0 * (dzRe * derIm + dzIm * derRe);' + LineEnding +
+    '          derRe = tmpD;' + LineEnding +
+    '        }' + LineEnding +
+    '        double tmp = dzRe * dzRe - dzIm * dzIm + jcx;' + LineEnding +
+    '        dzIm = 2.0 * dzRe * dzIm + jcy;' + LineEnding +
+    '        dzRe = tmp;' + LineEnding +
+    '        iter++;' + LineEnding +
+    '      }' + LineEnding +
+    '      outIter[idx] = iter;' + LineEnding +
+    '      outSmooth[idx] = compute_smooth(iter, maxIter, (float)(dzRe * dzRe + dzIm * dzIm));' + LineEnding +
+    '      if (useDEM && iter < maxIter) outDEM[idx] = compute_dem((float)(dzRe * dzRe + dzIm * dzIm), (float)(derRe * derRe + derIm * derIm), (float)fabs(stepRe));' + LineEnding +
+    '      return;' + LineEnding +
+    '    }' + LineEnding +
+    '    float2 zRefF = refOrbit[iter];' + LineEnding +
+    '    double zRefX = (double)zRefF.x;' + LineEnding +
+    '    double zRefY = (double)zRefF.y;' + LineEnding +
+    '    double fullRe = zRefX + dzRe * dScale;' + LineEnding +
+    '    double fullIm = zRefY + dzIm * dScale;' + LineEnding +
+    '    double mag2 = fullRe * fullRe + fullIm * fullIm;' + LineEnding +
+    '    if (mag2 >= 256.0) {' + LineEnding +
+    '      outIter[idx] = iter;' + LineEnding +
+    '      outSmooth[idx] = compute_smooth(iter, maxIter, (float)mag2);' + LineEnding +
+    '      if (useDEM) outDEM[idx] = compute_dem((float)mag2, (float)(derRe * derRe + derIm * derIm), (float)fabs(stepRe));' + LineEnding +
+    '      return;' + LineEnding +
+    '    }' + LineEnding +
+    '    double refMag2 = zRefX * zRefX + zRefY * zRefY;' + LineEnding +
+    '    if (refMag2 > 1e-12 && mag2 < refMag2 * 1e-12) { outIter[idx] = -1; outSmooth[idx] = (float)maxIter; return; }' + LineEnding +
+    '    if (useDEM) {' + LineEnding +
+    '      double nextDerRe = 2.0 * (fullRe * derRe - fullIm * derIm);' + LineEnding +
+    '      derIm = 2.0 * (fullRe * derIm + fullIm * derRe);' + LineEnding +
+    '      derRe = nextDerRe;' + LineEnding +
+    '    }' + LineEnding +
+    '    double nextRe = 2.0 * (zRefX * dzRe - zRefY * dzIm) + dScale * (dzRe * dzRe - dzIm * dzIm);' + LineEnding +
+    '    double nextIm = 2.0 * (zRefX * dzIm + zRefY * dzRe) + dScale * (2.0 * dzRe * dzIm);' + LineEnding +
+    '    dzRe = nextRe; dzIm = nextIm;' + LineEnding +
+    '    iter++;' + LineEnding +
+    '    if (iter > maxRefIter) {' + LineEnding +
+    '      if (useDEM) {' + LineEnding +
+    '        double tmpD = 2.0 * (fullRe * derRe - fullIm * derIm);' + LineEnding +
+    '        derIm = 2.0 * (fullRe * derIm + fullIm * derRe);' + LineEnding +
+    '        derRe = tmpD;' + LineEnding +
+    '      }' + LineEnding +
+    '      dzRe = fullRe; dzIm = fullIm;' + LineEnding +
+    '      double tmp = dzRe * dzRe - dzIm * dzIm + jcx;' + LineEnding +
+    '      dzIm = 2.0 * dzRe * dzIm + jcy;' + LineEnding +
+    '      dzRe = tmp;' + LineEnding +
+    '    }' + LineEnding +
+    '  }' + LineEnding +
+    '  outIter[idx] = maxIter;' + LineEnding +
+    '  outSmooth[idx] = (float)maxIter;' + LineEnding +
+    '}';
+    // Pure fp32 (float) kernel for Intel integrated GPUs without fp64 hardware
+    OPENCL_KERNEL_FP32_SRC =
+    OPENCL_SHARED_HELPERS +
+    '__kernel void mandelbrot_gpu(' + LineEnding +
+    '  const int width, const int height, const int maxIter,' + LineEnding +
+    '  const int usePerturb, const int useDEM, const int formulaType,' + LineEnding +
+    '  const float startRe, const float startIm,' + LineEnding +
+    '  const float stepRe, const float stepIm,' + LineEnding +
     '  const float invScale, const float fScale,' + LineEnding +
-    '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,' +
-    LineEnding + '  const float skipARe, const float skipAIm,' +
-    LineEnding + '  const float skipBRe, const float skipBIm,' +
-    LineEnding + '  const float skipCRe, const float skipCIm,' +
-    LineEnding + '  __global int* outIter, __global float* outSmooth, __global float* outDEM)'
-    + LineEnding + '{' + LineEnding + '  int x = get_global_id(0);' +
-    LineEnding + '  int y = get_global_id(1);' + LineEnding +
+    '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,' + LineEnding +
+    '  const float skipARe, const float skipAIm,' + LineEnding +
+    '  const float skipBRe, const float skipBIm,' + LineEnding +
+    '  const float skipCRe, const float skipCIm,' + LineEnding +
+    '  __global int* outIter, __global float* outSmooth, __global float* outDEM)' + LineEnding +
+    '{' + LineEnding +
+    '  int x = get_global_id(0);' + LineEnding +
+    '  int y = get_global_id(1);' + LineEnding +
     '  if (x >= width || y >= height) return;' + LineEnding +
     '  int idx = y * width + x;' + LineEnding +
     '  float cRe = startRe + (float)x * stepRe;' + LineEnding +
     '  float cIm = startIm + (float)y * stepIm;' + LineEnding +
-    '  outDEM[idx] = 1.0f;' + LineEnding + '  if (formulaType == 0) {' +
-    LineEnding + '    float cy2 = cIm * cIm;' + LineEnding +
+    '  outDEM[idx] = 1.0f;' + LineEnding +
+    '  if (formulaType == 0) {' + LineEnding +
+    '    float cy2 = cIm * cIm;' + LineEnding +
     '    float dx = cRe + 1.0f;' + LineEnding +
-    '    if (dx * dx + cy2 < 0.0625f) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
-    +
-    LineEnding + '    dx = cRe - 0.25f;' + LineEnding +
+    '    if (dx * dx + cy2 < 0.0625f) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }' + LineEnding +
+    '    dx = cRe - 0.25f;' + LineEnding +
     '    float q = dx * dx + cy2;' + LineEnding +
-    '    if (q * (q + dx) < 0.25f * cy2) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }'
-    +
-    LineEnding + '  }' + LineEnding +
-    '  float zx = 0.0f, zy = 0.0f, zx2 = 0.0f, zy2 = 0.0f, dzx = 0.0f, dzy = 0.0f;' +
-    LineEnding + '  int iter = 0;' + LineEnding +
+    '    if (q * (q + dx) < 0.25f * cy2) { outIter[idx] = maxIter; outSmooth[idx] = (float)maxIter; return; }' + LineEnding +
+    '  }' + LineEnding +
+    '  float zx = 0.0f, zy = 0.0f, zx2 = 0.0f, zy2 = 0.0f, dzx = 0.0f, dzy = 0.0f;' + LineEnding +
+    '  int iter = 0;' + LineEnding +
     '  while (iter < maxIter && (zx2 + zy2) < 256.0f) {' + LineEnding +
     '    float ax = (formulaType == 1) ? fabs(zx) : zx;' + LineEnding +
-    '    float ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);' +
-    LineEnding + '    if (useDEM) {' + LineEnding +
-    '      float tmpD = 2.0f * (ax * dzx - ay * dzy) + 1.0f;' +
-    LineEnding + '      dzy = 2.0f * (ax * dzy + ay * dzx);' + LineEnding +
-    '      dzx = tmpD;' + LineEnding + '    }' + LineEnding +
+    '    float ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);' + LineEnding +
+    '    if (useDEM) {' + LineEnding +
+    '      float tmpD = 2.0f * (ax * dzx - ay * dzy) + 1.0f;' + LineEnding +
+    '      dzy = 2.0f * (ax * dzy + ay * dzx);' + LineEnding +
+    '      dzx = tmpD;' + LineEnding +
+    '    }' + LineEnding +
     '    zy = 2.0f * ax * ay + cIm;' + LineEnding +
     '    zx = ax * ax - ay * ay + cRe;' + LineEnding +
-    '    zx2 = zx * zx; zy2 = zy * zy;' + LineEnding + '    iter++;' +
-    LineEnding + '  }' + LineEnding + '  outIter[idx] = iter;' +
-    LineEnding + '  outSmooth[idx] = compute_smooth(iter, maxIter, zx2 + zy2);' +
-    LineEnding +
-    '  if (useDEM && iter < maxIter) outDEM[idx] = compute_dem(zx2 + zy2, dzx * dzx + dzy * dzy, fabs(stepRe));'
-    +
-    LineEnding + '}' + LineEnding + '__kernel void julia_gpu(' +
-    LineEnding + '  const int width, const int height, const int maxIter,' +
-    LineEnding + '  const int usePerturb, const int useDEM, const int formulaType,' +
-    LineEnding + '  const float jcx, const float jcy,' + LineEnding +
+    '    zx2 = zx * zx; zy2 = zy * zy;' + LineEnding +
+    '    iter++;' + LineEnding +
+    '  }' + LineEnding +
+    '  outIter[idx] = iter;' + LineEnding +
+    '  outSmooth[idx] = compute_smooth(iter, maxIter, zx2 + zy2);' + LineEnding +
+    '  if (useDEM && iter < maxIter) outDEM[idx] = compute_dem(zx2 + zy2, dzx * dzx + dzy * dzy, fabs(stepRe));' + LineEnding +
+    '}' + LineEnding +
+    '__kernel void julia_gpu(' + LineEnding +
+    '  const int width, const int height, const int maxIter,' + LineEnding +
+    '  const int usePerturb, const int useDEM, const int formulaType,' + LineEnding +
+    '  const float jcx, const float jcy,' + LineEnding +
     '  const float startRe, const float startIm,' + LineEnding +
     '  const float stepRe, const float stepIm,' + LineEnding +
     '  const float invScale, const float fScale,' + LineEnding +
-    '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,' +
-    LineEnding + '  const float skipARe, const float skipAIm,' +
-    LineEnding + '  const float skipBRe, const float skipBIm,' +
-    LineEnding + '  const float skipCRe, const float skipCIm,' +
-    LineEnding + '  __global int* outIter, __global float* outSmooth, __global float* outDEM)'
-    + LineEnding + '{' + LineEnding + '  int x = get_global_id(0);' +
-    LineEnding + '  int y = get_global_id(1);' + LineEnding +
+    '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,' + LineEnding +
+    '  const float skipARe, const float skipAIm,' + LineEnding +
+    '  const float skipBRe, const float skipBIm,' + LineEnding +
+    '  const float skipCRe, const float skipCIm,' + LineEnding +
+    '  __global int* outIter, __global float* outSmooth, __global float* outDEM)' + LineEnding +
+    '{' + LineEnding +
+    '  int x = get_global_id(0);' + LineEnding +
+    '  int y = get_global_id(1);' + LineEnding +
     '  if (x >= width || y >= height) return;' + LineEnding +
     '  int idx = y * width + x;' + LineEnding +
     '  float zx = startRe + (float)x * stepRe;' + LineEnding +
     '  float zy = startIm + (float)y * stepIm;' + LineEnding +
-    '  outDEM[idx] = 1.0f;' + LineEnding + '  float dzx = 1.0f, dzy = 0.0f;' +
-    LineEnding + '  int iter = 0;' + LineEnding +
-    '  while (iter < maxIter && (zx * zx + zy * zy) < 256.0f) {' +
-    LineEnding + '    float ax = (formulaType == 1) ? fabs(zx) : zx;' +
-    LineEnding + '    float ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);'
-    + LineEnding + '    if (useDEM) {' + LineEnding +
+    '  outDEM[idx] = 1.0f;' + LineEnding +
+    '  float dzx = 1.0f, dzy = 0.0f;' + LineEnding +
+    '  int iter = 0;' + LineEnding +
+    '  while (iter < maxIter && (zx * zx + zy * zy) < 256.0f) {' + LineEnding +
+    '    float ax = (formulaType == 1) ? fabs(zx) : zx;' + LineEnding +
+    '    float ay = (formulaType == 1) ? fabs(zy) : ((formulaType == 2) ? -zy : zy);' + LineEnding +
+    '    if (useDEM) {' + LineEnding +
     '      float tmpD = 2.0f * (ax * dzx - ay * dzy);' + LineEnding +
     '      dzy = 2.0f * (ax * dzy + ay * dzx);' + LineEnding +
-    '      dzx = tmpD;' + LineEnding + '    }' + LineEnding +
+    '      dzx = tmpD;' + LineEnding +
+    '    }' + LineEnding +
     '    float tmp = ax * ax - ay * ay + jcx;' + LineEnding +
-    '    zy = 2.0f * ax * ay + jcy;' + LineEnding + '    zx = tmp;' +
-    LineEnding + '    iter++;' + LineEnding + '  }' + LineEnding +
+    '    zy = 2.0f * ax * ay + jcy;' + LineEnding +
+    '    zx = tmp;' + LineEnding +
+    '    iter++;' + LineEnding +
+    '  }' + LineEnding +
     '  outIter[idx] = iter;' + LineEnding +
-    '  outSmooth[idx] = compute_smooth(iter, maxIter, zx * zx + zy * zy);' +
-    LineEnding +
-    '  if (useDEM && iter < maxIter) outDEM[idx] = compute_dem(zx * zx + zy * zy, dzx * dzx + dzy * dzy, fabs(stepRe));'
-    +
-    LineEnding + '}';
-
+    '  outSmooth[idx] = compute_smooth(iter, maxIter, zx * zx + zy * zy);' + LineEnding +
+    '  if (useDEM && iter < maxIter) outDEM[idx] = compute_dem(zx * zx + zy * zy, dzx * dzx + dzy * dzy, fabs(stepRe));' + LineEnding +
+    '}';
 function ClampToSingle(val: double): single; inline;
 begin
   if val > 1e30 then Result := 1e30

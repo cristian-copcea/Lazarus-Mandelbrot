@@ -89,9 +89,8 @@
         <HasResources Value="True"/>
         <ResourceBaseClass Value="Form"/>
         <UnitName Value="Unit1"/>
-        <IsVisibleTab Value="True"/>
-        <TopLine Value="7469"/>
-        <CursorPos X="31" Y="7507"/>
+        <TopLine Value="7639"/>
+        <CursorPos X="63" Y="7506"/>
         <ExtraEditorCount Value="1"/>
         <ExtraEditor1>
           <EditorIndex Value="-1"/>
@@ -120,9 +119,10 @@
         <Filename Value="uopenclfractal.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="uOpenCLFractal"/>
+        <IsVisibleTab Value="True"/>
         <EditorIndex Value="1"/>
-        <TopLine Value="389"/>
-        <CursorPos Y="413"/>
+        <TopLine Value="416"/>
+        <CursorPos X="5" Y="362"/>
         <UsageCount Value="56"/>
         <Loaded Value="True"/>
       </Unit>
