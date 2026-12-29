@@ -1,14 +1,14 @@
 object Form2: TForm2
-  Left = -235
-  Height = 197
+  Left = -232
+  Height = 127
   Top = -1607
-  Width = 266
-  HorzScrollBar.Page = 245
-  VertScrollBar.Page = 176
+  Width = 185
+  HorzScrollBar.Page = 164
+  VertScrollBar.Page = 106
   AutoScroll = True
   Caption = 'Form2'
-  ClientHeight = 176
-  ClientWidth = 245
+  ClientHeight = 106
+  ClientWidth = 164
   DesignTimePPI = 120
   LCLVersion = '4.4.0.0'
   OnCreate = FormCreate

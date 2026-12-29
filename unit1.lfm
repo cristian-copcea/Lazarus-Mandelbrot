@@ -1,11 +1,11 @@
 object Form1: TForm1
-  Left = -415
-  Height = 830
-  Top = -1859
-  Width = 1593
+  Left = -196
+  Height = 579
+  Top = -1739
+  Width = 1132
   Caption = 'Fractals'
-  ClientHeight = 830
-  ClientWidth = 1593
+  ClientHeight = 579
+  ClientWidth = 1132
   DefaultMonitor = dmMainForm
   DesignTimePPI = 120
   Icon.Data = {
@@ -1620,28 +1620,28 @@ object Form1: TForm1
   OnKeyDown = FormKeyDown
   object Panel2: TPanel
     Left = 0
-    Height = 830
+    Height = 579
     Top = 0
-    Width = 1115
+    Width = 654
     Align = alClient
     AutoSize = True
     BevelInner = bvLowered
     BorderStyle = bsSingle
-    ClientHeight = 826
-    ClientWidth = 1111
+    ClientHeight = 575
+    ClientWidth = 650
     TabOrder = 0
     object ScrollBox1: TScrollBox
       Left = 2
-      Height = 822
+      Height = 571
       Top = 2
-      Width = 1107
+      Width = 646
       HorzScrollBar.Increment = 23
       HorzScrollBar.Page = 520
       VertScrollBar.Increment = 22
-      VertScrollBar.Page = 813
+      VertScrollBar.Page = 567
       Align = alClient
-      ClientHeight = 818
-      ClientWidth = 1103
+      ClientHeight = 567
+      ClientWidth = 621
       TabOrder = 0
       object MandelbrotImage: TImage
         Left = 0
@@ -1672,9 +1672,9 @@ object Form1: TForm1
         OnResize = JuliaImageResize
       end
       object Shape1: TShape
-        Left = 324
+        Left = 141
         Height = 160
-        Top = 351
+        Top = 348
         Width = 188
         Anchors = []
         Brush.Color = clNone
@@ -1716,14 +1716,14 @@ object Form1: TForm1
     end
   end
   object Panel3: TPanel
-    Left = 1115
-    Height = 830
+    Left = 654
+    Height = 579
     Top = 0
     Width = 478
     Align = alRight
     BevelInner = bvLowered
     BorderStyle = bsSingle
-    ClientHeight = 826
+    ClientHeight = 575
     ClientWidth = 474
     TabOrder = 1
     object Panel4: TPanel
