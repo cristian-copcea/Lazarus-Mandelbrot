@@ -2415,7 +2415,7 @@ begin
           magA := Sqrt(CMag2(nextA)) * maxDeltaR;
           magC := Sqrt(CMag2(nextC)) * maxDeltaR3;
           if (magA > 0.0) and (magC < magA * 1e-6) and (magA < 1e-3) then
-         begin
+          begin
             A := nextA;
             B := nextB;
             C := nextC;
@@ -4717,6 +4717,8 @@ procedure TForm1.FormCreate(Sender: TObject);
 var
   LocalCPU, i, ffCount, ffIdx: integer;
   candPath: string;
+  ActiveMon: TMonitor;
+  WorkArea: TRect;
 begin
   {$IFDEF WINDOWS}
  LocalCPU :=GetCPUCount();
@@ -4736,6 +4738,18 @@ begin
         CPU := StrToInt(ParamStr(1));
     end;
   except
+  end;
+
+  ActiveMon := Screen.MonitorFromPoint(Mouse.CursorPos);
+  if Assigned(ActiveMon) then
+  begin
+    WorkArea := ActiveMon.WorkareaRect;
+    SetBounds(
+      WorkArea.Left + ((WorkArea.Right - WorkArea.Left) - Width) div 2,
+      WorkArea.Top + ((WorkArea.Bottom - WorkArea.Top) - Height) div 2,
+      Width,
+      Height
+      );
   end;
   DetectSystemCapabilities;
   Caption := Format('Fractals on %d threads | %d-bit | %.1f GB RAM (Max Save Zoom: x%d)',

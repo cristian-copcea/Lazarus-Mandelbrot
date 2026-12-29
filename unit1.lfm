@@ -1613,7 +1613,6 @@ object Form1: TForm1
     00FFFFFFFFFFFF0F000000000000000080FFFFFFFFFFFF3F0000000000000000
     C0FF
   }
-  Position = poMainFormCenter
   LCLVersion = '4.4.0.0'
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
