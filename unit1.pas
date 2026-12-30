@@ -5936,6 +5936,7 @@ begin
   end;
 
   UpdateInfo();
+  PresetComboBox.ItemIndex := 0;
   BitBtn2Click(nil);
 end;
 
