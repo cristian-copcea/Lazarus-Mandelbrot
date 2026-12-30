@@ -723,7 +723,8 @@ end;
 
 procedure TFFmpegDownloadThread.Execute;
 const
-  FFMPEG_WIN_URL = 'www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip';
+  FFMPEG_WIN_URL = 'https://' +
+    'www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip';
 var
   appDir, tempDir, zipFile, targetExe, extractedExe: string;
   HTTP: TFPHTTPClient;
@@ -1451,36 +1452,64 @@ var
 begin
   FS := DefaultFormatSettings;
   FS.DecimalSeparator := '.';
+  // Human-readable decimal values
   Ini.WriteString(Section, KeyPrefix + '_x0', FloatToStrF(Val.x0,
-    ffExponent, 18, 2, FS));
+    ffExponent, 15, 2, FS));
   Ini.WriteString(Section, KeyPrefix + '_x1', FloatToStrF(Val.x1,
-    ffExponent, 18, 2, FS));
+    ffExponent, 15, 2, FS));
   Ini.WriteString(Section, KeyPrefix + '_x2', FloatToStrF(Val.x2,
-    ffExponent, 18, 2, FS));
+    ffExponent, 15, 2, FS));
   Ini.WriteString(Section, KeyPrefix + '_x3', FloatToStrF(Val.x3,
-    ffExponent, 18, 2, FS));
+    ffExponent, 15, 2, FS));
+  // Exact 64-bit IEEE-754 hex representations for 100% bit-for-bit lossless restoration
+  Ini.WriteString(Section, KeyPrefix + '_h0', IntToHex(PUInt64(@Val.x0)^, 16));
+  Ini.WriteString(Section, KeyPrefix + '_h1', IntToHex(PUInt64(@Val.x1)^, 16));
+  Ini.WriteString(Section, KeyPrefix + '_h2', IntToHex(PUInt64(@Val.x2)^, 16));
+  Ini.WriteString(Section, KeyPrefix + '_h3', IntToHex(PUInt64(@Val.x3)^, 16));
 end;
 
 function LoadQDFromIni(Ini: TIniFile; const Section, KeyPrefix: string;
   const DefaultVal: TQDouble): TQDouble;
 var
   FS: TFormatSettings;
+  hStr: string;
+  rawBits: QWord;
   c4: double;
 begin
   FS := DefaultFormatSettings;
   FS.DecimalSeparator := '.';
-  Result.x0 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x0', ''),
-    DefaultVal.x0, FS);
-  Result.x1 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x1', ''),
-    DefaultVal.x1, FS);
-  Result.x2 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x2', ''),
-    DefaultVal.x2, FS);
-  Result.x3 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x3', ''),
-    DefaultVal.x3, FS);
+
+  hStr := Trim(Ini.ReadString(Section, KeyPrefix + '_h0', ''));
+  if (Length(hStr) = 16) and TryStrToQWord('$' + hStr, rawBits) then
+    PUInt64(@Result.x0)^ := rawBits
+  else
+    Result.x0 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x0', ''),
+      DefaultVal.x0, FS);
+
+  hStr := Trim(Ini.ReadString(Section, KeyPrefix + '_h1', ''));
+  if (Length(hStr) = 16) and TryStrToQWord('$' + hStr, rawBits) then
+    PUInt64(@Result.x1)^ := rawBits
+  else
+    Result.x1 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x1', ''),
+      DefaultVal.x1, FS);
+
+  hStr := Trim(Ini.ReadString(Section, KeyPrefix + '_h2', ''));
+  if (Length(hStr) = 16) and TryStrToQWord('$' + hStr, rawBits) then
+    PUInt64(@Result.x2)^ := rawBits
+  else
+    Result.x2 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x2', ''),
+      DefaultVal.x2, FS);
+
+  hStr := Trim(Ini.ReadString(Section, KeyPrefix + '_h3', ''));
+  if (Length(hStr) = 16) and TryStrToQWord('$' + hStr, rawBits) then
+    PUInt64(@Result.x3)^ := rawBits
+  else
+    Result.x3 := StrToFloatDef(Ini.ReadString(Section, KeyPrefix + '_x3', ''),
+      DefaultVal.x3, FS);
+
   c4 := 0.0;
   QDRenorm(Result.x0, Result.x1, Result.x2, Result.x3, c4);
 end;
-
 
 function QDFromHighLow(hi, lo: double): TQDouble; inline;
 begin
@@ -2859,6 +2888,7 @@ var
   Ini: TIniFile;
   FS: TFormatSettings;
   fType, formIdx: integer;
+  mzoomStr: string;
 begin
   if (FileName = '') or (not FileExists(FileName)) then Exit;
 
@@ -2890,7 +2920,12 @@ begin
     cxmax := cxmaxabs;
     cymin := cyminabs;
     cymax := cymaxabs;
-    MZoom := StrToFloatDef(Ini.ReadString('Mandelbrot', 'MZoom', '1.0'), 1.0, FS);
+    FS := DefaultFormatSettings;
+    FS.DecimalSeparator := '.';
+    mzoomStr := StringReplace(Trim(Ini.ReadString('Mandelbrot', 'MZoom', '1.0')),
+      ',', '.', [rfReplaceAll]);
+    MZoom := StrToFloatDef(mzoomStr, 1.0, FS);
+
 
     jcx := LoadQDFromIni(Ini, 'Julia', 'jcx', QDFromDouble(-0.7));
     jcy := LoadQDFromIni(Ini, 'Julia', 'jcy', QDFromDouble(0.27015));
@@ -4506,6 +4541,9 @@ begin
   EngineSelection.Enabled := Assigned(OpenCLEngine) and OpenCLEngine.Available;
   Formula.Enabled := True;
   ExportZoomSeqBtn.Enabled := True;
+  ProgressBar1.Style := pbstNormal;
+  ProgressBar2.Style := pbstNormal;
+
   Timer1.Enabled := False;
   Timer1Timer(nil);
   Screen.Cursor := crDefault;
@@ -4930,10 +4968,9 @@ begin
   MiniMapPaintBox.OnMouseMove := @MiniMapPaintBoxMouseMove;
   MiniMapPaintBox.OnMouseUp := @MiniMapPaintBoxMouseUp;
   MiniMapPaintBox.Hint := 'Left-drag: Move' + LineEnding +
-                        'Left-click: Jump to location' + LineEnding +
-                        'Right-click: Preview Julia set' + LineEnding +
-                        'Press M: Show / Hide mini-map';
-MiniMapPaintBox.ShowHint := True;
+    'Left-click: Jump to location' + LineEnding + 'Right-click: Preview Julia set' +
+    LineEnding + 'Press M: Show / Hide mini-map';
+  MiniMapPaintBox.ShowHint := True;
   UpdateMiniMap;
   MandelbrotImage.OnMouseWheel := @FractalImageMouseWheel;
   JuliaImage.OnMouseWheel := @FractalImageMouseWheel;
@@ -4997,6 +5034,7 @@ MiniMapPaintBox.ShowHint := True;
   VideoSaveDialog.DefaultExt := 'avi';
   VideoSaveDialog.FilterIndex := 1;
   VideoSaveDialog.OnTypeChange := @VideoSaveDialogTypeChange;
+  BookmarkSaveDialog.Options := BookmarkSaveDialog.Options + [ofOverwritePrompt];
   SyncVideoSaveDialogFilter;
 
 end;
@@ -5950,7 +5988,7 @@ begin
     Key := 0;
     Exit;
   end;
-    // Toggle Mini-Map visibility with 'M'
+  // Toggle Mini-Map visibility with 'M'
   if (Key = Ord('M')) and (Shift = []) then
   begin
     if Assigned(MiniMapPaintBox) then
@@ -6663,7 +6701,7 @@ function TForm1.TryRenderOnGPU(targetW, targetH: int64): boolean;
 var
   maxIter, x, y, idx, subIdx, k, subIter, gpuIdx: integer;
   stepW, stepH, baseStartRe, baseStartIm, zoomVal, halfW, halfH: double;
-  refFlat: array of single;
+  refFlat: array of double;
   gpuOK, useDEM, useSSAA: boolean;
   cxQD, cyQD, stepXQD, stepYQD, subCxQD, subCyQD: TQDouble;
   zxQD, zyQD, zx2QD, zy2QD: TQDouble;
@@ -6701,12 +6739,13 @@ begin
     SetLength(refFlat, (PerturbData.MaxRefIter + 1) * 2);
     for k := 0 to PerturbData.MaxRefIter do
     begin
-      refFlat[k * 2] := single(PerturbData.RefOrbit[k].re);
-      refFlat[k * 2 + 1] := single(PerturbData.RefOrbit[k].im);
+      refFlat[k * 2] := PerturbData.RefOrbit[k].re;
+      refFlat[k * 2 + 1] := PerturbData.RefOrbit[k].im;
     end;
   end
   else
     SetLength(refFlat, 0);
+
 
   if RadioGroup1.ItemIndex = 0 then
   begin
@@ -7086,6 +7125,13 @@ begin
       else
         PerturbData.Active := False;
 
+      if (EngineSelection.ItemIndex > 0) and Assigned(OpenCLEngine) and
+        OpenCLEngine.Available then
+        Form1.ProgressBar1.Style := pbstMarquee
+      else
+        Form1.ProgressBar1.Style := pbstNormal;
+      Form1.ProgressBar1.Repaint;
+
       if TryRenderOnGPU(targetW, targetH) then Exit;
 
       for i := Low(JThreads) to High(JThreads) do
@@ -7130,6 +7176,12 @@ begin
       else
         PerturbData.Active := False;
 
+      if (EngineSelection.ItemIndex > 0) and Assigned(OpenCLEngine) and
+        OpenCLEngine.Available then
+        Form1.ProgressBar2.Style := pbstMarquee
+      else
+        Form1.ProgressBar2.Style := pbstNormal;
+      Form1.ProgressBar2.Repaint;
       if TryRenderOnGPU(targetW, targetH) then Exit;
 
       for i := Low(MThreads) to High(MThreads) do

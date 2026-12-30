@@ -89,8 +89,9 @@
         <HasResources Value="True"/>
         <ResourceBaseClass Value="Form"/>
         <UnitName Value="Unit1"/>
-        <TopLine Value="7639"/>
-        <CursorPos X="63" Y="7506"/>
+        <IsVisibleTab Value="True"/>
+        <TopLine Value="7102"/>
+        <CursorPos X="7" Y="7134"/>
         <ExtraEditorCount Value="1"/>
         <ExtraEditor1>
           <EditorIndex Value="-1"/>
@@ -119,11 +120,10 @@
         <Filename Value="uopenclfractal.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="uOpenCLFractal"/>
-        <IsVisibleTab Value="True"/>
         <EditorIndex Value="1"/>
-        <TopLine Value="416"/>
-        <CursorPos X="5" Y="362"/>
-        <UsageCount Value="56"/>
+        <TopLine Value="1015"/>
+        <CursorPos X="9" Y="1066"/>
+        <UsageCount Value="58"/>
         <Loaded Value="True"/>
       </Unit>
       <Unit>
@@ -173,86 +173,6 @@
     <JumpHistory HistoryIndex="29">
       <Position>
         <Filename Value="unit1.pas"/>
-        <Caret Line="949" Column="40" TopLine="908"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="1022" Column="40" TopLine="994"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="721" TopLine="695"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="6051" Column="3" TopLine="6049"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="6227" Column="32" TopLine="6202"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="5597" Column="5" TopLine="5556"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="420" Column="25" TopLine="390"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="2935" Column="23" TopLine="2904"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="3150" Column="16" TopLine="3111"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="3162" Column="16" TopLine="3118"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="4853" Column="37" TopLine="4815"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="7362" Column="26" TopLine="7324"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="3100" Column="38" TopLine="3076"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="3142" Column="70" TopLine="3111"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="733" Column="40" TopLine="698"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="1711" Column="20" TopLine="1693"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="1808" Column="27" TopLine="1769"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="2315" Column="28" TopLine="2284"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="2414" Column="22" TopLine="2376"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
-        <Caret Line="3101" Column="29" TopLine="3057"/>
-      </Position>
-      <Position>
-        <Filename Value="unit1.pas"/>
         <Caret Line="3109" Column="53" TopLine="3073"/>
       </Position>
       <Position>
@@ -290,6 +210,86 @@
       <Position>
         <Filename Value="unit1.pas"/>
         <Caret Line="6636" Column="16" TopLine="6590"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="7388" Column="38" TopLine="7342"/>
+      </Position>
+      <Position>
+        <Filename Value="uopenclfractal.pas"/>
+        <Caret Line="447" Column="68" TopLine="416"/>
+      </Position>
+      <Position>
+        <Filename Value="uopenclfractal.pas"/>
+        <Caret Line="632" Column="49" TopLine="592"/>
+      </Position>
+      <Position>
+        <Filename Value="uopenclfractal.pas"/>
+        <Caret Line="633" Column="50" TopLine="593"/>
+      </Position>
+      <Position>
+        <Filename Value="uopenclfractal.pas"/>
+        <Caret Line="158" Column="38" TopLine="122"/>
+      </Position>
+      <Position>
+        <Filename Value="uopenclfractal.pas"/>
+        <Caret Line="253" Column="40" TopLine="212"/>
+      </Position>
+      <Position>
+        <Filename Value="uopenclfractal.pas"/>
+        <Caret Line="363" Column="33" TopLine="330"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="1503" Column="5" TopLine="1455"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="6670" Column="38" TopLine="6645"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="6695" Column="29" TopLine="6657"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="6728" Column="43" TopLine="6697"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="728" TopLine="701"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="733" Column="32" TopLine="699"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="5030" Column="13" TopLine="4990"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="2880" Column="28" TopLine="2868"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="2922" Column="11" TopLine="2881"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="2911" Column="41" TopLine="2864"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="7033" Column="32" TopLine="7015"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="7166" Column="29" TopLine="7132"/>
+      </Position>
+      <Position>
+        <Filename Value="unit1.pas"/>
+        <Caret Line="4546" Column="23" TopLine="4510"/>
       </Position>
     </JumpHistory>
     <RunParams>

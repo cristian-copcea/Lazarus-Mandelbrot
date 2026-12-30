@@ -8,28 +8,28 @@ uses
   Classes, SysUtils, dynlibs;
 
 type
-  Tcl_platform_id = Pointer;
-  Tcl_device_id = Pointer;
-  Tcl_context = Pointer;
+  Tcl_platform_id   = Pointer;
+  Tcl_device_id     = Pointer;
+  Tcl_context       = Pointer;
   Tcl_command_queue = Pointer;
-  Tcl_program = Pointer;
-  Tcl_kernel = Pointer;
-  Tcl_mem = Pointer;
-  Tcl_int = int32;
-  Tcl_uint = uint32;
-  Tsize_t = PtrUInt;
-  Psize_t = ^Tsize_t;
+  Tcl_program       = Pointer;
+  Tcl_kernel        = Pointer;
+  Tcl_mem           = Pointer;
+  Tcl_int           = int32;
+  Tcl_uint          = uint32;
+  Tsize_t           = PtrUInt;
+  Psize_t           = ^Tsize_t;
 
 const
-  CL_SUCCESS = 0;
-  CL_DEVICE_TYPE_GPU = (1 shl 2);
+  CL_SUCCESS                  = 0;
+  CL_DEVICE_TYPE_GPU          = (1 shl 2);
   CL_DEVICE_MAX_COMPUTE_UNITS = $1002;
-  CL_DEVICE_NAME = $102B;
-  CL_DEVICE_DOUBLE_FP_CONFIG = $1032;
-  CL_MEM_READ_ONLY = (1 shl 2);
-  CL_MEM_WRITE_ONLY = (1 shl 1);
-  CL_MEM_COPY_HOST_PTR = (1 shl 5);
-  CL_TRUE = 1;
+  CL_DEVICE_NAME              = $102B;
+  CL_DEVICE_DOUBLE_FP_CONFIG  = $1032;
+  CL_MEM_READ_ONLY            = (1 shl 2);
+  CL_MEM_WRITE_ONLY           = (1 shl 1);
+  CL_MEM_COPY_HOST_PTR        = (1 shl 5);
+  CL_TRUE                     = 1;
 
 type
   TGPUDeviceState = record
@@ -67,8 +67,7 @@ type
       Count: Tcl_uint; strings: PPChar; lengths: Psize_t;
       errcode_ret: PInt32): Tcl_program; cdecl;
     clBuildProgram: function(program_: Tcl_program; num_devices: Tcl_uint;
-      device_list: PPointer; options: pchar;
-      pfn_notify, user_data: Pointer): Tcl_int; cdecl;
+      device_list: PPointer; options: pchar; pfn_notify, user_data: Pointer): Tcl_int; cdecl;
     clCreateKernel: function(program_: Tcl_program; kernel_name: pchar;
       errcode_ret: PInt32): Tcl_kernel; cdecl;
     clCreateBuffer: function(context: Tcl_context; flags: uint64;
@@ -81,8 +80,7 @@ type
       num_events: Tcl_uint; event_wait_list, event: Pointer): Tcl_int; cdecl;
     clEnqueueReadBuffer: function(command_queue: Tcl_command_queue;
       buffer: Tcl_mem; blocking_read: Tcl_uint; offset, size: Tsize_t;
-      ptr: Pointer; num_events: Tcl_uint;
-      event_wait_list, event: Pointer): Tcl_int; cdecl;
+      ptr: Pointer; num_events: Tcl_uint; event_wait_list, event: Pointer): Tcl_int; cdecl;
     clFinish: function(command_queue: Tcl_command_queue): Tcl_int; cdecl;
     clReleaseMemObject: function(memobj: Tcl_mem): Tcl_int; cdecl;
     clReleaseKernel: function(kernel: Tcl_kernel): Tcl_int; cdecl;
@@ -105,7 +103,7 @@ type
     // FormulaType: 0 = Mandelbrot/Classic Julia, 1 = Burning Ship, 2 = Tricorn (Mandelbar)
     function RenderMandelbrotGPU(GPUIndex, FormulaType: integer;
       Width, Height, MaxIter: integer; UsePerturb, UseDEM: boolean;
-      startRe, startIm, stepRe, stepIm: double; const RefOrbit: array of single;
+      startRe, startIm, stepRe, stepIm: double; const RefOrbit: array of double;
       MaxRefIter, SkipIter: integer;
       SkipARe, SkipAIm, SkipBRe, SkipBIm, SkipCRe, SkipCIm: double;
       var OutIter: array of int32; var OutSmooth, OutDEM: array of single): boolean;
@@ -113,7 +111,7 @@ type
     function RenderJuliaGPU(GPUIndex, FormulaType: integer;
       Width, Height, MaxIter: integer; UsePerturb, UseDEM: boolean;
       jcx, jcy, startRe, startIm, stepRe, stepIm: double;
-      const RefOrbit: array of single; MaxRefIter, SkipIter: integer;
+      const RefOrbit: array of double; MaxRefIter, SkipIter: integer;
       SkipARe, SkipAIm, SkipBRe, SkipBIm, SkipCRe, SkipCIm: double;
       var OutIter: array of int32; var OutSmooth, OutDEM: array of single): boolean;
   end;
@@ -142,7 +140,7 @@ const
     '  return t * t;' + LineEnding +
     '}' + LineEnding;
 
-  // Full 64-bit double kernel for discrete GPUs
+  // Full 64-bit double kernel with double2 reference orbit for discrete GPUs
   OPENCL_KERNEL_FP64_SRC =
     '#pragma OPENCL EXTENSION cl_khr_fp64 : enable' + LineEnding +
     OPENCL_SHARED_HELPERS +
@@ -152,7 +150,7 @@ const
     '  const double startRe, const double startIm,' + LineEnding +
     '  const double stepRe, const double stepIm,' + LineEnding +
     '  const double invScale, const double dScale,' + LineEnding +
-    '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,' + LineEnding +
+    '  __global const double2* refOrbit, const int maxRefIter, const int skipIter,' + LineEnding +
     '  const double skipARe, const double skipAIm,' + LineEnding +
     '  const double skipBRe, const double skipBIm,' + LineEnding +
     '  const double skipCRe, const double skipCIm,' + LineEnding +
@@ -216,9 +214,9 @@ const
     '  }' + LineEnding +
     '  while (iter < maxIter) {' + LineEnding +
     '    if (iter > maxRefIter) { outIter[idx] = -1; outSmooth[idx] = (float)maxIter; return; }' + LineEnding +
-    '    float2 zRefF = refOrbit[iter];' + LineEnding +
-    '    double zRefX = (double)zRefF.x;' + LineEnding +
-    '    double zRefY = (double)zRefF.y;' + LineEnding +
+    '    double2 zRef = refOrbit[iter];' + LineEnding +
+    '    double zRefX = zRef.x;' + LineEnding +
+    '    double zRefY = zRef.y;' + LineEnding +
     '    double fullRe = zRefX + dzRe * dScale;' + LineEnding +
     '    double fullIm = zRefY + dzIm * dScale;' + LineEnding +
     '    double mag2 = fullRe * fullRe + fullIm * fullIm;' + LineEnding +
@@ -250,7 +248,7 @@ const
     '  const double startRe, const double startIm,' + LineEnding +
     '  const double stepRe, const double stepIm,' + LineEnding +
     '  const double invScale, const double dScale,' + LineEnding +
-    '  __global const float2* refOrbit, const int maxRefIter, const int skipIter,' + LineEnding +
+    '  __global const double2* refOrbit, const int maxRefIter, const int skipIter,' + LineEnding +
     '  const double skipARe, const double skipAIm,' + LineEnding +
     '  const double skipBRe, const double skipBIm,' + LineEnding +
     '  const double skipCRe, const double skipCIm,' + LineEnding +
@@ -321,9 +319,9 @@ const
     '      if (useDEM && iter < maxIter) outDEM[idx] = compute_dem((float)(dzRe * dzRe + dzIm * dzIm), (float)(derRe * derRe + derIm * derIm), (float)fabs(stepRe));' + LineEnding +
     '      return;' + LineEnding +
     '    }' + LineEnding +
-    '    float2 zRefF = refOrbit[iter];' + LineEnding +
-    '    double zRefX = (double)zRefF.x;' + LineEnding +
-    '    double zRefY = (double)zRefF.y;' + LineEnding +
+    '    double2 zRef = refOrbit[iter];' + LineEnding +
+    '    double zRefX = zRef.x;' + LineEnding +
+    '    double zRefY = zRef.y;' + LineEnding +
     '    double fullRe = zRefX + dzRe * dScale;' + LineEnding +
     '    double fullIm = zRefY + dzIm * dScale;' + LineEnding +
     '    double mag2 = fullRe * fullRe + fullIm * fullIm;' + LineEnding +
@@ -447,303 +445,277 @@ const
     '  outSmooth[idx] = compute_smooth(iter, maxIter, zx * zx + zy * zy);' + LineEnding +
     '  if (useDEM && iter < maxIter) outDEM[idx] = compute_dem(zx * zx + zy * zy, dzx * dzx + dzy * dzy, fabs(stepRe));' + LineEnding +
     '}';
-function ClampToSingle(val: double): single; inline;
-begin
-  if val > 1e30 then Result := 1e30
-  else if val < -1e30 then Result := -1e30
-  else
-    Result := single(val);
-end;
-function TOpenCLFractalEngine.GetBestGPUIndex: integer;
-var
-  g: integer;
-  bestFP64Idx, bestFP32Idx: integer;
-  bestFP64CU, bestFP32CU: uint32;
-begin
-  Result := -1;
-  if not fAvailable then Exit;
-
-  bestFP64Idx := -1;
-  bestFP64CU := 0;
-  bestFP32Idx := -1;
-  bestFP32CU := 0;
-
-  for g := 0 to High(fGPUs) do
-  begin
+    function ClampToSingle(val: double): single; inline;
+    begin
+    if val > 1e30 then Result := 1e30
+    else if val < -1e30 then Result := -1e30
+    else Result := single(val);
+    end;
+    function TOpenCLFractalEngine.GetGPUCount: integer;
+    begin
+    Result := Length(fGPUs);
+    end;
+    function TOpenCLFractalEngine.GetGPUName(Index: integer): string;
+    begin
+    if (Index >= 0) and (Index < Length(fGPUs)) then
+    Result := fGPUs[Index].Name
+    else
+    Result := '';
+    end;
+    function TOpenCLFractalEngine.UsesFP32Only(GPUIndex: integer): boolean;
+    var
+    g: integer;
+    begin
+    Result := False;
+    if not fAvailable then Exit;
+    if (GPUIndex >= 0) and (GPUIndex < Length(fGPUs)) then
+    Result := not fGPUs[GPUIndex].SupportsFP64
+    else
+    begin
+    for g := 0 to High(fGPUs) do
+    if not fGPUs[g].SupportsFP64 then
+    Exit(True);
+    end;
+    end;
+    function TOpenCLFractalEngine.GetBestGPUIndex: integer;
+    var
+    g: integer;
+    bestFP64Idx, bestFP32Idx: integer;
+    bestFP64CU, bestFP32CU: uint32;
+    begin
+    Result := -1;
+    if not fAvailable then Exit;
+    bestFP64Idx := -1;
+    bestFP64CU := 0;
+    bestFP32Idx := -1;
+    bestFP32CU := 0;
+    for g := 0 to High(fGPUs) do
+    begin
     if fGPUs[g].SupportsFP64 then
     begin
-      if (bestFP64Idx < 0) or (fGPUs[g].ComputeUnits > bestFP64CU) then
-      begin
-        bestFP64Idx := g;
-        bestFP64CU := fGPUs[g].ComputeUnits;
-      end;
+    if (bestFP64Idx < 0) or (fGPUs[g].ComputeUnits > bestFP64CU) then
+    begin
+    bestFP64Idx := g;
+    bestFP64CU := fGPUs[g].ComputeUnits;
+    end;
     end
     else
     begin
-      if (bestFP32Idx < 0) or (fGPUs[g].ComputeUnits > bestFP32CU) then
-      begin
-        bestFP32Idx := g;
-        bestFP32CU := fGPUs[g].ComputeUnits;
-      end;
+    if (bestFP32Idx < 0) or (fGPUs[g].ComputeUnits > bestFP32CU) then
+    begin
+    bestFP32Idx := g;
+    bestFP32CU := fGPUs[g].ComputeUnits;
     end;
-  end;
-
-  if bestFP64Idx >= 0 then
+    end;
+    end;
+    if bestFP64Idx >= 0 then
     Result := bestFP64Idx
-  else
+    else
     Result := bestFP32Idx;
-end;
-
-function TOpenCLFractalEngine.GetGPUCount: integer;
-begin
-  Result := Length(fGPUs);
-end;
-
-function TOpenCLFractalEngine.GetGPUName(Index: integer): string;
-begin
-  if (Index >= 0) and (Index < Length(fGPUs)) then
-    Result := fGPUs[Index].Name
-  else
-    Result := '';
-end;
-
-function TOpenCLFractalEngine.UsesFP32Only(GPUIndex: integer): boolean;
-var
-  g: integer;
-begin
-  Result := False;
-  if not fAvailable then Exit;
-  if (GPUIndex >= 0) and (GPUIndex < Length(fGPUs)) then
-    Result := not fGPUs[GPUIndex].SupportsFP64
-  else
-  begin
-    for g := 0 to High(fGPUs) do
-      if not fGPUs[g].SupportsFP64 then
-        Exit(True);
-  end;
-end;
-
-constructor TOpenCLFractalEngine.Create;
-var
-  libName: string;
-  platforms: array[0..7] of Tcl_platform_id;
-  devices: array[0..7] of Tcl_device_id;
-  numPlatforms, numDevices, pIdx, dIdx: uint32;
-  fp64Cfg: uint64;
-  cuCount: uint32;
-  nameBuf: array[0..255] of ansichar;
-  err: Tcl_int;
-  srcPtr: pchar;
-  srcLen: Tsize_t;
-  state: TGPUDeviceState;
-begin
-  inherited Create;
-  fAvailable := False;
-  SetLength(fGPUs, 0);
-  fLastError := 'OpenCL library not found';
-  numPlatforms := 0;
-  numDevices := 0;
-  {$IFDEF WINDOWS}
+    end;
+    constructor TOpenCLFractalEngine.Create;
+    var
+    libName: string;
+    platforms: array[0..7] of Tcl_platform_id;
+    devices: array[0..7] of Tcl_device_id;
+    numPlatforms, numDevices, pIdx, dIdx: uint32;
+    fp64Cfg: uint64;
+    cuCount: uint32;
+    nameBuf: array[0..255] of ansichar;
+    err: Tcl_int;
+    srcPtr: pchar;
+    srcLen: Tsize_t;
+    state: TGPUDeviceState;
+    begin
+    inherited Create;
+    fAvailable := False;
+    SetLength(fGPUs, 0);
+    fLastError := 'OpenCL library not found';
+    numPlatforms := 0;
+    numDevices := 0;
+    {$IFDEF WINDOWS}
     libName := 'OpenCL.dll';
-  {$ELSE}
-  libName := 'libOpenCL.so.1';
-  {$ENDIF}
-  fLibHandle := LoadLibrary(libName);
-  if fLibHandle = NilHandle then Exit;
-  Pointer(clGetPlatformIDs) :=
-    GetProcedureAddress(fLibHandle, 'clGetPlatformIDs');
-  Pointer(clGetDeviceIDs) :=
-    GetProcedureAddress(fLibHandle, 'clGetDeviceIDs');
-  Pointer(clGetDeviceInfo) :=
-    GetProcedureAddress(fLibHandle, 'clGetDeviceInfo');
-  Pointer(clCreateContext) :=
-    GetProcedureAddress(fLibHandle, 'clCreateContext');
-  Pointer(clCreateCommandQueue) :=
-    GetProcedureAddress(fLibHandle, 'clCreateCommandQueue');
-  Pointer(clCreateProgramWithSource) :=
-    GetProcedureAddress(fLibHandle, 'clCreateProgramWithSource');
-  Pointer(clBuildProgram) :=
-    GetProcedureAddress(fLibHandle, 'clBuildProgram');
-  Pointer(clCreateKernel) :=
-    GetProcedureAddress(fLibHandle, 'clCreateKernel');
-  Pointer(clCreateBuffer) :=
-    GetProcedureAddress(fLibHandle, 'clCreateBuffer');
-  Pointer(clSetKernelArg) :=
-    GetProcedureAddress(fLibHandle, 'clSetKernelArg');
-  Pointer(clEnqueueNDRangeKernel) :=
-    GetProcedureAddress(fLibHandle, 'clEnqueueNDRangeKernel');
-  Pointer(clEnqueueReadBuffer) :=
-    GetProcedureAddress(fLibHandle, 'clEnqueueReadBuffer');
-  Pointer(clFinish) := GetProcedureAddress(fLibHandle, 'clFinish');
-  Pointer(clReleaseMemObject) :=
-    GetProcedureAddress(fLibHandle, 'clReleaseMemObject');
-  Pointer(clReleaseKernel) :=
-    GetProcedureAddress(fLibHandle, 'clReleaseKernel');
-  Pointer(clReleaseProgram) :=
-    GetProcedureAddress(fLibHandle, 'clReleaseProgram');
-  Pointer(clReleaseCommandQueue) :=
-    GetProcedureAddress(fLibHandle, 'clReleaseCommandQueue');
-  Pointer(clReleaseContext) :=
-    GetProcedureAddress(fLibHandle, 'clReleaseContext');
-  if not Assigned(clGetPlatformIDs) then Exit;
-  if (clGetPlatformIDs(8, @platforms[0], @numPlatforms) <> CL_SUCCESS) or
+    {$ELSE}
+    libName := 'libOpenCL.so.1';
+    {$ENDIF}
+    fLibHandle := LoadLibrary(libName);
+    if fLibHandle = NilHandle then Exit;
+    Pointer(clGetPlatformIDs)          := GetProcedureAddress(fLibHandle, 'clGetPlatformIDs');
+    Pointer(clGetDeviceIDs)            := GetProcedureAddress(fLibHandle, 'clGetDeviceIDs');
+    Pointer(clGetDeviceInfo)           := GetProcedureAddress(fLibHandle, 'clGetDeviceInfo');
+    Pointer(clCreateContext)           := GetProcedureAddress(fLibHandle, 'clCreateContext');
+    Pointer(clCreateCommandQueue)      := GetProcedureAddress(fLibHandle, 'clCreateCommandQueue');
+    Pointer(clCreateProgramWithSource) := GetProcedureAddress(fLibHandle, 'clCreateProgramWithSource');
+    Pointer(clBuildProgram)            := GetProcedureAddress(fLibHandle, 'clBuildProgram');
+    Pointer(clCreateKernel)            := GetProcedureAddress(fLibHandle, 'clCreateKernel');
+    Pointer(clCreateBuffer)            := GetProcedureAddress(fLibHandle, 'clCreateBuffer');
+    Pointer(clSetKernelArg)            := GetProcedureAddress(fLibHandle, 'clSetKernelArg');
+    Pointer(clEnqueueNDRangeKernel)    := GetProcedureAddress(fLibHandle, 'clEnqueueNDRangeKernel');
+    Pointer(clEnqueueReadBuffer)       := GetProcedureAddress(fLibHandle, 'clEnqueueReadBuffer');
+    Pointer(clFinish)                  := GetProcedureAddress(fLibHandle, 'clFinish');
+    Pointer(clReleaseMemObject)        := GetProcedureAddress(fLibHandle, 'clReleaseMemObject');
+    Pointer(clReleaseKernel)           := GetProcedureAddress(fLibHandle, 'clReleaseKernel');
+    Pointer(clReleaseProgram)          := GetProcedureAddress(fLibHandle, 'clReleaseProgram');
+    Pointer(clReleaseCommandQueue)     := GetProcedureAddress(fLibHandle, 'clReleaseCommandQueue');
+    Pointer(clReleaseContext)          := GetProcedureAddress(fLibHandle, 'clReleaseContext');
+    if not Assigned(clGetPlatformIDs) then Exit;
+    if (clGetPlatformIDs(8, @platforms[0], @numPlatforms) <> CL_SUCCESS) or
     (numPlatforms = 0) then
-  begin
+    begin
     fLastError := 'No OpenCL platforms';
     Exit;
-  end;
-  for pIdx := 0 to numPlatforms - 1 do
-  begin
-    if (clGetDeviceIDs(platforms[pIdx], CL_DEVICE_TYPE_GPU, 8, @devices[0],
-      @numDevices) = CL_SUCCESS) and (numDevices > 0) then
-    begin
-      for dIdx := 0 to numDevices - 1 do
-      begin
-        FillChar(state, SizeOf(state), 0);
-        state.Device := devices[dIdx];
-        fp64Cfg := 0;
-        if Assigned(clGetDeviceInfo) then
-          clGetDeviceInfo(state.Device, CL_DEVICE_DOUBLE_FP_CONFIG,
-            SizeOf(fp64Cfg), @fp64Cfg, nil);
-        state.SupportsFP64 := (fp64Cfg <> 0);
-        FillChar(nameBuf, SizeOf(nameBuf), 0);
-        if Assigned(clGetDeviceInfo) and
-          (clGetDeviceInfo(state.Device, CL_DEVICE_NAME, SizeOf(nameBuf) -
-          1, @nameBuf[0], nil) = CL_SUCCESS) then
-          state.Name := Trim(string(pansichar(@nameBuf[0])))
-        else
-          state.Name := 'OpenCL GPU';
-        cuCount := 1;
-        if Assigned(clGetDeviceInfo) then
-          clGetDeviceInfo(state.Device, CL_DEVICE_MAX_COMPUTE_UNITS,
-            SizeOf(cuCount), @cuCount, nil);
-        if cuCount < 1 then cuCount := 1;
-        state.ComputeUnits := cuCount;
-        state.Context := clCreateContext(nil, 1, @state.Device, nil, nil, @err);
-        if err <> CL_SUCCESS then Continue;
-        state.Queue := clCreateCommandQueue(state.Context, state.Device, 0, @err);
-        if err <> CL_SUCCESS then
-        begin
-          clReleaseContext(state.Context);
-          Continue;
-        end;
-        if state.SupportsFP64 then
-        begin
-          srcPtr := PChar(OPENCL_KERNEL_FP64_SRC);
-          srcLen := Length(OPENCL_KERNEL_FP64_SRC);
-        end
-        else
-        begin
-          srcPtr := PChar(OPENCL_KERNEL_FP32_SRC);
-          srcLen := Length(OPENCL_KERNEL_FP32_SRC);
-        end;
-        state.ProgramObj := clCreateProgramWithSource(state.Context, 1,
-          @srcPtr, @srcLen, @err);
-        if err <> CL_SUCCESS then
-        begin
-          clReleaseCommandQueue(state.Queue);
-          clReleaseContext(state.Context);
-          Continue;
-        end;
-        if clBuildProgram(state.ProgramObj, 1, @state.Device, nil, nil, nil) <>
-          CL_SUCCESS then
-        begin
-          clReleaseProgram(state.ProgramObj);
-          clReleaseCommandQueue(state.Queue);
-          clReleaseContext(state.Context);
-          Continue;
-        end;
-        state.KernelMandel := clCreateKernel(state.ProgramObj, 'mandelbrot_gpu', @err);
-        state.KernelJulia := clCreateKernel(state.ProgramObj, 'julia_gpu', @err);
-        if (state.KernelMandel <> nil) and (state.KernelJulia <> nil) then
-        begin
-          SetLength(fGPUs, Length(fGPUs) + 1);
-          fGPUs[High(fGPUs)] := state;
-        end
-        else
-        begin
-          if state.KernelJulia <> nil then clReleaseKernel(state.KernelJulia);
-          if state.KernelMandel <> nil then clReleaseKernel(state.KernelMandel);
-          clReleaseProgram(state.ProgramObj);
-          clReleaseCommandQueue(state.Queue);
-          clReleaseContext(state.Context);
-        end;
-      end;
     end;
-  end;
-  fAvailable := Length(fGPUs) > 0;
-  if fAvailable then
+    for pIdx := 0 to numPlatforms - 1 do
+    begin
+    if (clGetDeviceIDs(platforms[pIdx], CL_DEVICE_TYPE_GPU, 8, @devices[0],
+    @numDevices) = CL_SUCCESS) and (numDevices > 0) then
+    begin
+    for dIdx := 0 to numDevices - 1 do
+    begin
+    FillChar(state, SizeOf(state), 0);
+    state.Device := devices[dIdx];
+    fp64Cfg := 0;
+    if Assigned(clGetDeviceInfo) then
+    clGetDeviceInfo(state.Device, CL_DEVICE_DOUBLE_FP_CONFIG,
+    SizeOf(fp64Cfg), @fp64Cfg, nil);
+    state.SupportsFP64 := (fp64Cfg <> 0);
+    FillChar(nameBuf, SizeOf(nameBuf), 0);
+    if Assigned(clGetDeviceInfo) and
+    (clGetDeviceInfo(state.Device, CL_DEVICE_NAME, SizeOf(nameBuf) - 1, @nameBuf[0], nil) =
+    CL_SUCCESS) then
+    state.Name := Trim(string(pansichar(@nameBuf[0])))
+    else
+    state.Name := 'OpenCL GPU';
+    cuCount := 1;
+    if Assigned(clGetDeviceInfo) then
+    clGetDeviceInfo(state.Device, CL_DEVICE_MAX_COMPUTE_UNITS,
+    SizeOf(cuCount), @cuCount, nil);
+    if cuCount < 1 then cuCount := 1;
+    state.ComputeUnits := cuCount;
+    state.Context := clCreateContext(nil, 1, @state.Device, nil, nil, @err);
+    if err <> CL_SUCCESS then Continue;
+    state.Queue := clCreateCommandQueue(state.Context, state.Device, 0, @err);
+    if err <> CL_SUCCESS then
+    begin
+    clReleaseContext(state.Context);
+    Continue;
+    end;
+    if state.SupportsFP64 then
+    begin
+    srcPtr := PChar(OPENCL_KERNEL_FP64_SRC);
+    srcLen := Length(OPENCL_KERNEL_FP64_SRC);
+    end
+    else
+    begin
+    srcPtr := PChar(OPENCL_KERNEL_FP32_SRC);
+    srcLen := Length(OPENCL_KERNEL_FP32_SRC);
+    end;
+    state.ProgramObj := clCreateProgramWithSource(state.Context, 1,
+    @srcPtr, @srcLen, @err);
+    if err <> CL_SUCCESS then
+    begin
+    clReleaseCommandQueue(state.Queue);
+    clReleaseContext(state.Context);
+    Continue;
+    end;
+    if clBuildProgram(state.ProgramObj, 1, @state.Device, nil, nil, nil) <>
+    CL_SUCCESS then
+    begin
+    clReleaseProgram(state.ProgramObj);
+    clReleaseCommandQueue(state.Queue);
+    clReleaseContext(state.Context);
+    Continue;
+    end;
+    state.KernelMandel := clCreateKernel(state.ProgramObj, 'mandelbrot_gpu', @err);
+    state.KernelJulia := clCreateKernel(state.ProgramObj, 'julia_gpu', @err);
+    if (state.KernelMandel <> nil) and (state.KernelJulia <> nil) then
+    begin
+    SetLength(fGPUs, Length(fGPUs) + 1);
+    fGPUs[High(fGPUs)] := state;
+    end
+    else
+    begin
+    if state.KernelJulia <> nil then clReleaseKernel(state.KernelJulia);
+    if state.KernelMandel <> nil then clReleaseKernel(state.KernelMandel);
+    clReleaseProgram(state.ProgramObj);
+    clReleaseCommandQueue(state.Queue);
+    clReleaseContext(state.Context);
+    end;
+    end;
+    end;
+    end;
+    fAvailable := Length(fGPUs) > 0;
+    if fAvailable then
     fLastError := ''
-  else
+    else
     fLastError := 'No OpenCL GPU found';
-end;
-
-destructor TOpenCLFractalEngine.Destroy;
-var
-  i: integer;
-begin
-  for i := 0 to High(fGPUs) do
-  begin
+    end;
+    destructor TOpenCLFractalEngine.Destroy;
+    var
+    i: integer;
+    begin
+    for i := 0 to High(fGPUs) do
+    begin
     if Assigned(fGPUs[i].KernelJulia) then clReleaseKernel(fGPUs[i].KernelJulia);
     if Assigned(fGPUs[i].KernelMandel) then clReleaseKernel(fGPUs[i].KernelMandel);
     if Assigned(fGPUs[i].ProgramObj) then clReleaseProgram(fGPUs[i].ProgramObj);
     if Assigned(fGPUs[i].Queue) then clReleaseCommandQueue(fGPUs[i].Queue);
     if Assigned(fGPUs[i].Context) then clReleaseContext(fGPUs[i].Context);
-  end;
-  SetLength(fGPUs, 0);
-  if fLibHandle <> NilHandle then FreeLibrary(fLibHandle);
-  inherited Destroy;
-end;
-
-function TOpenCLFractalEngine.RenderMandelbrotGPU(GPUIndex, FormulaType: integer;
-  Width, Height, MaxIter: integer; UsePerturb, UseDEM: boolean;
-  startRe, startIm, stepRe, stepIm: double; const RefOrbit: array of single;
-  MaxRefIter, SkipIter: integer;
-  SkipARe, SkipAIm, SkipBRe, SkipBIm, SkipCRe, SkipCIm: double;
-  var OutIter: array of int32; var OutSmooth, OutDEM: array of single): boolean;
-type
-  TSliceJob = record
+    end;
+    SetLength(fGPUs, 0);
+    if fLibHandle <> NilHandle then FreeLibrary(fLibHandle);
+    inherited Destroy;
+    end;
+    function TOpenCLFractalEngine.RenderMandelbrotGPU(GPUIndex, FormulaType: integer;
+    Width, Height, MaxIter: integer; UsePerturb, UseDEM: boolean;
+    startRe, startIm, stepRe, stepIm: double; const RefOrbit: array of double;
+    MaxRefIter, SkipIter: integer;
+    SkipARe, SkipAIm, SkipBRe, SkipBIm, SkipCRe, SkipCIm: double;
+    var OutIter: array of int32; var OutSmooth, OutDEM: array of single): boolean;
+    type
+    TSliceJob = record
     Active: boolean;
     GPU: TGPUDeviceState;
     StartRow, RowCount: integer;
     bufRef, bufIter, bufSmooth, bufDEM: Tcl_mem;
-  end;
-var
-  jobs: array of TSliceJob;
-  firstG, lastG, g, numActive, totalCU, curRow, sliceH, slicePixels: integer;
-  err: Tcl_int;
-  globalWork: array[0..1] of Tsize_t;
-  totalPixels: SizeInt;
-  pFlag, dFlag, fType: int32;
-  scaleD, invScaleD, sliceStartImD: double;
-  fScale, fInvScale, fStartRe, fSliceStartIm, fStepRe, fStepIm: single;
-  fSkipARe, fSkipAIm, fSkipBRe, fSkipBIm, fSkipCRe, fSkipCIm: single;
-  dummyRef: array[0..1] of single;
-begin
-  Result := False;
-  if (not fAvailable) or (Width <= 0) or (Height <= 0) then Exit;
-  totalPixels := SizeInt(Width) * Height;
-  if (Length(OutIter) < totalPixels) or (Length(OutSmooth) < totalPixels) or
+    end;
+    var
+    jobs: array of TSliceJob;
+    firstG, lastG, g, numActive, totalCU, curRow, sliceH, slicePixels: integer;
+    err: Tcl_int;
+    globalWork: array[0..1] of Tsize_t;
+    totalPixels: SizeInt;
+    pFlag, dFlag, fType: int32;
+    scaleD, invScaleD, sliceStartImD: double;
+    fScale, fInvScale, fStartRe, fSliceStartIm, fStepRe, fStepIm: single;
+    fSkipARe, fSkipAIm, fSkipBRe, fSkipBIm, fSkipCRe, fSkipCIm: single;
+    dummyRefD: array[0..1] of double;
+    dummyRefF: array[0..1] of single;
+    begin
+    Result := False;
+    if (not fAvailable) or (Width <= 0) or (Height <= 0) then Exit;
+    totalPixels := SizeInt(Width) * Height;
+    if (Length(OutIter) < totalPixels) or (Length(OutSmooth) < totalPixels) or
     (Length(OutDEM) < totalPixels) then Exit;
-  if (GPUIndex >= 0) and (GPUIndex < Length(fGPUs)) then
-  begin
+    if (GPUIndex >= 0) and (GPUIndex < Length(fGPUs)) then
+    begin
     firstG := GPUIndex;
     lastG := GPUIndex;
-  end
-  else
-  begin
+    end
+    else
+    begin
     firstG := 0;
     lastG := High(fGPUs);
-  end;
-  numActive := lastG - firstG + 1;
-  SetLength(jobs, numActive);
-  totalCU := 0;
-  for g := firstG to lastG do
+    end;
+    numActive := lastG - firstG + 1;
+    SetLength(jobs, numActive);
+    totalCU := 0;
+    for g := firstG to lastG do
     Inc(totalCU, fGPUs[g].ComputeUnits);
-  if totalCU < 1 then totalCU := numActive;
-  fType := FormulaType;
-  if UsePerturb and (fType = 0) then
-  begin
+    if totalCU < 1 then totalCU := numActive;
+    fType := FormulaType;
+    if UsePerturb and (fType = 0) then
+    begin
     pFlag := 1;
     scaleD := Abs(stepRe) * Width;
     if scaleD <= 0.0 then scaleD := 1e-60;
@@ -753,9 +725,9 @@ begin
     fStartRe := ClampToSingle(startRe * invScaleD);
     fStepRe := ClampToSingle(stepRe * invScaleD);
     fStepIm := ClampToSingle(stepIm * invScaleD);
-  end
-  else
-  begin
+    end
+    else
+    begin
     pFlag := 0;
     scaleD := 1.0;
     invScaleD := 1.0;
@@ -764,27 +736,26 @@ begin
     fStartRe := single(startRe);
     fStepRe := single(stepRe);
     fStepIm := single(stepIm);
-  end;
-  if UseDEM then dFlag := 1
-  else
+    end;
+    if UseDEM then dFlag := 1
+    else
     dFlag := 0;
-  fSkipARe := ClampToSingle(SkipARe);
-  fSkipAIm := ClampToSingle(SkipAIm);
-  fSkipBRe := ClampToSingle(SkipBRe);
-  fSkipBIm := ClampToSingle(SkipBIm);
-  fSkipCRe := ClampToSingle(SkipCRe);
-  fSkipCIm := ClampToSingle(SkipCIm);
-  dummyRef[0] := 0.0;
-  dummyRef[1] := 0.0;
-  curRow := 0;
-  for g := 0 to numActive - 1 do
-  begin
+    fSkipARe := ClampToSingle(SkipARe); fSkipAIm := ClampToSingle(SkipAIm);
+    fSkipBRe := ClampToSingle(SkipBRe); fSkipBIm := ClampToSingle(SkipBIm);
+    fSkipCRe := ClampToSingle(SkipCRe); fSkipCIm := ClampToSingle(SkipCIm);
+    dummyRefD[0] := 0.0;
+    dummyRefD[1] := 0.0;
+    dummyRefF[0] := 0.0;
+    dummyRefF[1] := 0.0;
+    curRow := 0;
+    for g := 0 to numActive - 1 do
+    begin
     jobs[g].Active := False;
     jobs[g].GPU := fGPUs[firstG + g];
     if g = numActive - 1 then
-      sliceH := Height - curRow
+    sliceH := Height - curRow
     else
-      sliceH := Round((Height * jobs[g].GPU.ComputeUnits) / totalCU);
+    sliceH := Round((Height * jobs[g].GPU.ComputeUnits) / totalCU);
     if sliceH <= 0 then Continue;
     jobs[g].StartRow := curRow;
     jobs[g].RowCount := sliceH;
@@ -792,22 +763,28 @@ begin
     slicePixels := Width * sliceH;
     sliceStartImD := startIm + jobs[g].StartRow * stepIm;
     if pFlag = 1 then
-      fSliceStartIm := ClampToSingle(sliceStartImD * invScaleD)
+    fSliceStartIm := ClampToSingle(sliceStartImD * invScaleD)
     else
-      fSliceStartIm := single(sliceStartImD);
+    fSliceStartIm := single(sliceStartImD);
+    if jobs[g].GPU.SupportsFP64 then
+    begin
     if (pFlag = 1) and (Length(RefOrbit) >= 2) then
-      jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
-        CL_MEM_COPY_HOST_PTR, Length(RefOrbit) * SizeOf(single), @RefOrbit[0], @err)
+    jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
+    CL_MEM_COPY_HOST_PTR, Length(RefOrbit) * SizeOf(double), @RefOrbit[0], @err)
     else
-      jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
-        CL_MEM_COPY_HOST_PTR, 2 * SizeOf(single), @dummyRef[0], @err);
+    jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
+    CL_MEM_COPY_HOST_PTR, 2 * SizeOf(double), @dummyRefD[0], @err);
+    end
+    else
+    jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
+    CL_MEM_COPY_HOST_PTR, 2 * SizeOf(single), @dummyRefF[0], @err);
     if err <> CL_SUCCESS then Exit;
-    jobs[g].bufIter := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_WRITE_ONLY,
-      slicePixels * SizeOf(int32), nil, @err);
+    jobs[g].bufIter := clCreateBuffer(jobs[g].GPU.Context,
+    CL_MEM_WRITE_ONLY, slicePixels * SizeOf(int32), nil, @err);
     jobs[g].bufSmooth := clCreateBuffer(jobs[g].GPU.Context,
-      CL_MEM_WRITE_ONLY, slicePixels * SizeOf(single), nil, @err);
-    jobs[g].bufDEM := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_WRITE_ONLY,
-      slicePixels * SizeOf(single), nil, @err);
+    CL_MEM_WRITE_ONLY, slicePixels * SizeOf(single), nil, @err);
+    jobs[g].bufDEM := clCreateBuffer(jobs[g].GPU.Context,
+    CL_MEM_WRITE_ONLY, slicePixels * SizeOf(single), nil, @err);
     jobs[g].Active := True;
     clSetKernelArg(jobs[g].GPU.KernelMandel, 0, SizeOf(int32), @Width);
     clSetKernelArg(jobs[g].GPU.KernelMandel, 1, SizeOf(int32), @sliceH);
@@ -817,39 +794,39 @@ begin
     clSetKernelArg(jobs[g].GPU.KernelMandel, 5, SizeOf(int32), @fType);
     if jobs[g].GPU.SupportsFP64 then
     begin
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 6, SizeOf(double), @startRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 7, SizeOf(double), @sliceStartImD);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 8, SizeOf(double), @stepRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 9, SizeOf(double), @stepIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 10, SizeOf(double), @invScaleD);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 11, SizeOf(double), @scaleD);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 12, SizeOf(Tcl_mem), @jobs[g].bufRef);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 13, SizeOf(int32), @MaxRefIter);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 14, SizeOf(int32), @SkipIter);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 15, SizeOf(double), @SkipARe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 16, SizeOf(double), @SkipAIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 17, SizeOf(double), @SkipBRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 18, SizeOf(double), @SkipBIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 19, SizeOf(double), @SkipCRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 20, SizeOf(double), @SkipCIm);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 6, SizeOf(double), @startRe);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 7, SizeOf(double), @sliceStartImD);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 8, SizeOf(double), @stepRe);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 9, SizeOf(double), @stepIm);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 10, SizeOf(double), @invScaleD);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 11, SizeOf(double), @scaleD);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 12, SizeOf(Tcl_mem), @jobs[g].bufRef);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 13, SizeOf(int32), @MaxRefIter);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 14, SizeOf(int32), @SkipIter);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 15, SizeOf(double), @SkipARe);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 16, SizeOf(double), @SkipAIm);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 17, SizeOf(double), @SkipBRe);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 18, SizeOf(double), @SkipBIm);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 19, SizeOf(double), @SkipCRe);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 20, SizeOf(double), @SkipCIm);
     end
     else
     begin
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 6, SizeOf(single), @fStartRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 7, SizeOf(single), @fSliceStartIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 8, SizeOf(single), @fStepRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 9, SizeOf(single), @fStepIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 10, SizeOf(single), @fInvScale);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 11, SizeOf(single), @fScale);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 12, SizeOf(Tcl_mem), @jobs[g].bufRef);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 13, SizeOf(int32), @MaxRefIter);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 14, SizeOf(int32), @SkipIter);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 15, SizeOf(single), @fSkipARe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 16, SizeOf(single), @fSkipAIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 17, SizeOf(single), @fSkipBRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 18, SizeOf(single), @fSkipBIm);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 19, SizeOf(single), @fSkipCRe);
-      clSetKernelArg(jobs[g].GPU.KernelMandel, 20, SizeOf(single), @fSkipCIm);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 6, SizeOf(single), @fStartRe);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 7, SizeOf(single), @fSliceStartIm);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 8, SizeOf(single), @fStepRe);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 9, SizeOf(single), @fStepIm);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 10, SizeOf(single), @fInvScale);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 11, SizeOf(single), @fScale);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 12, SizeOf(Tcl_mem), @jobs[g].bufRef);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 13, SizeOf(int32), @MaxRefIter);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 14, SizeOf(int32), @SkipIter);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 15, SizeOf(single), @fSkipARe);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 16, SizeOf(single), @fSkipAIm);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 17, SizeOf(single), @fSkipBRe);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 18, SizeOf(single), @fSkipBIm);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 19, SizeOf(single), @fSkipCRe);
+    clSetKernelArg(jobs[g].GPU.KernelMandel, 20, SizeOf(single), @fSkipCIm);
     end;
     clSetKernelArg(jobs[g].GPU.KernelMandel, 21, SizeOf(Tcl_mem), @jobs[g].bufIter);
     clSetKernelArg(jobs[g].GPU.KernelMandel, 22, SizeOf(Tcl_mem), @jobs[g].bufSmooth);
@@ -857,83 +834,83 @@ begin
     globalWork[0] := Width;
     globalWork[1] := sliceH;
     clEnqueueNDRangeKernel(jobs[g].GPU.Queue, jobs[g].GPU.KernelMandel,
-      2, nil, @globalWork[0], nil, 0, nil, nil);
-  end;
-  try
+    2, nil, @globalWork[0], nil, 0, nil, nil);
+    end;
+    try
     for g := 0 to numActive - 1 do
     begin
-      if not jobs[g].Active then Continue;
-      if Assigned(clFinish) then clFinish(jobs[g].GPU.Queue);
-      slicePixels := Width * jobs[g].RowCount;
-      clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufIter, CL_TRUE,
-        0, slicePixels * SizeOf(int32), @OutIter[jobs[g].StartRow * Width], 0, nil, nil);
-      clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufSmooth, CL_TRUE,
-        0, slicePixels * SizeOf(single), @OutSmooth[jobs[g].StartRow * Width], 0, nil, nil);
-      clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufDEM, CL_TRUE,
-        0, slicePixels * SizeOf(single), @OutDEM[jobs[g].StartRow * Width], 0, nil, nil);
+    if not jobs[g].Active then Continue;
+    if Assigned(clFinish) then clFinish(jobs[g].GPU.Queue);
+    slicePixels := Width * jobs[g].RowCount;
+    clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufIter, CL_TRUE,
+    0, slicePixels * SizeOf(int32), @OutIter[jobs[g].StartRow * Width], 0, nil, nil);
+    clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufSmooth, CL_TRUE,
+    0, slicePixels * SizeOf(single), @OutSmooth[jobs[g].StartRow * Width], 0, nil, nil);
+    clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufDEM, CL_TRUE,
+    0, slicePixels * SizeOf(single), @OutDEM[jobs[g].StartRow * Width], 0, nil, nil);
     end;
     Result := True;
-  finally
+    finally
     for g := 0 to numActive - 1 do
-      if jobs[g].Active then
-      begin
-        clReleaseMemObject(jobs[g].bufDEM);
-        clReleaseMemObject(jobs[g].bufSmooth);
-        clReleaseMemObject(jobs[g].bufIter);
-        clReleaseMemObject(jobs[g].bufRef);
-      end;
-  end;
-end;
-
-function TOpenCLFractalEngine.RenderJuliaGPU(GPUIndex, FormulaType: integer;
-  Width, Height, MaxIter: integer; UsePerturb, UseDEM: boolean;
-  jcx, jcy, startRe, startIm, stepRe, stepIm: double;
-  const RefOrbit: array of single; MaxRefIter, SkipIter: integer;
-  SkipARe, SkipAIm, SkipBRe, SkipBIm, SkipCRe, SkipCIm: double;
-  var OutIter: array of int32; var OutSmooth, OutDEM: array of single): boolean;
-type
-  TSliceJob = record
+    if jobs[g].Active then
+    begin
+    clReleaseMemObject(jobs[g].bufDEM);
+    clReleaseMemObject(jobs[g].bufSmooth);
+    clReleaseMemObject(jobs[g].bufIter);
+    clReleaseMemObject(jobs[g].bufRef);
+    end;
+    end;
+    end;
+    function TOpenCLFractalEngine.RenderJuliaGPU(GPUIndex, FormulaType: integer;
+    Width, Height, MaxIter: integer; UsePerturb, UseDEM: boolean;
+    jcx, jcy, startRe, startIm, stepRe, stepIm: double;
+    const RefOrbit: array of double; MaxRefIter, SkipIter: integer;
+    SkipARe, SkipAIm, SkipBRe, SkipBIm, SkipCRe, SkipCIm: double;
+    var OutIter: array of int32; var OutSmooth, OutDEM: array of single): boolean;
+    type
+    TSliceJob = record
     Active: boolean;
     GPU: TGPUDeviceState;
     StartRow, RowCount: integer;
     bufRef, bufIter, bufSmooth, bufDEM: Tcl_mem;
-  end;
-var
-  jobs: array of TSliceJob;
-  firstG, lastG, g, numActive, totalCU, curRow, sliceH, slicePixels: integer;
-  err: Tcl_int;
-  globalWork: array[0..1] of Tsize_t;
-  totalPixels: SizeInt;
-  pFlag, dFlag, fType: int32;
-  scaleD, invScaleD, sliceStartImD: double;
-  fJcx, fJcy, fScale, fInvScale, fStartRe, fSliceStartIm, fStepRe, fStepIm: single;
-  fSkipARe, fSkipAIm, fSkipBRe, fSkipBIm, fSkipCRe, fSkipCIm: single;
-  dummyRef: array[0..1] of single;
-begin
-  Result := False;
-  if (not fAvailable) or (Width <= 0) or (Height <= 0) then Exit;
-  totalPixels := SizeInt(Width) * Height;
-  if (Length(OutIter) < totalPixels) or (Length(OutSmooth) < totalPixels) or
+    end;
+    var
+    jobs: array of TSliceJob;
+    firstG, lastG, g, numActive, totalCU, curRow, sliceH, slicePixels: integer;
+    err: Tcl_int;
+    globalWork: array[0..1] of Tsize_t;
+    totalPixels: SizeInt;
+    pFlag, dFlag, fType: int32;
+    scaleD, invScaleD, sliceStartImD: double;
+    fJcx, fJcy, fScale, fInvScale, fStartRe, fSliceStartIm, fStepRe, fStepIm: single;
+    fSkipARe, fSkipAIm, fSkipBRe, fSkipBIm, fSkipCRe, fSkipCIm: single;
+    dummyRefD: array[0..1] of double;
+    dummyRefF: array[0..1] of single;
+    begin
+    Result := False;
+    if (not fAvailable) or (Width <= 0) or (Height <= 0) then Exit;
+    totalPixels := SizeInt(Width) * Height;
+    if (Length(OutIter) < totalPixels) or (Length(OutSmooth) < totalPixels) or
     (Length(OutDEM) < totalPixels) then Exit;
-  if (GPUIndex >= 0) and (GPUIndex < Length(fGPUs)) then
-  begin
+    if (GPUIndex >= 0) and (GPUIndex < Length(fGPUs)) then
+    begin
     firstG := GPUIndex;
     lastG := GPUIndex;
-  end
-  else
-  begin
+    end
+    else
+    begin
     firstG := 0;
     lastG := High(fGPUs);
-  end;
-  numActive := lastG - firstG + 1;
-  SetLength(jobs, numActive);
-  totalCU := 0;
-  for g := firstG to lastG do
+    end;
+    numActive := lastG - firstG + 1;
+    SetLength(jobs, numActive);
+    totalCU := 0;
+    for g := firstG to lastG do
     Inc(totalCU, fGPUs[g].ComputeUnits);
-  if totalCU < 1 then totalCU := numActive;
-  fType := FormulaType;
-  if UsePerturb and (fType = 0) then
-  begin
+    if totalCU < 1 then totalCU := numActive;
+    fType := FormulaType;
+    if UsePerturb and (fType = 0) then
+    begin
     pFlag := 1;
     scaleD := Abs(stepRe) * Width;
     if scaleD <= 0.0 then scaleD := 1e-60;
@@ -943,9 +920,9 @@ begin
     fStartRe := ClampToSingle(startRe * invScaleD);
     fStepRe := ClampToSingle(stepRe * invScaleD);
     fStepIm := ClampToSingle(stepIm * invScaleD);
-  end
-  else
-  begin
+    end
+    else
+    begin
     pFlag := 0;
     scaleD := 1.0;
     invScaleD := 1.0;
@@ -954,29 +931,28 @@ begin
     fStartRe := single(startRe);
     fStepRe := single(stepRe);
     fStepIm := single(stepIm);
-  end;
-  if UseDEM then dFlag := 1
-  else
+    end;
+    if UseDEM then dFlag := 1
+    else
     dFlag := 0;
-  fJcx := single(jcx);
-  fJcy := single(jcy);
-  fSkipARe := ClampToSingle(SkipARe);
-  fSkipAIm := ClampToSingle(SkipAIm);
-  fSkipBRe := ClampToSingle(SkipBRe);
-  fSkipBIm := ClampToSingle(SkipBIm);
-  fSkipCRe := ClampToSingle(SkipCRe);
-  fSkipCIm := ClampToSingle(SkipCIm);
-  dummyRef[0] := 0.0;
-  dummyRef[1] := 0.0;
-  curRow := 0;
-  for g := 0 to numActive - 1 do
-  begin
+    fJcx := single(jcx);
+    fJcy := single(jcy);
+    fSkipARe := ClampToSingle(SkipARe); fSkipAIm := ClampToSingle(SkipAIm);
+    fSkipBRe := ClampToSingle(SkipBRe); fSkipBIm := ClampToSingle(SkipBIm);
+    fSkipCRe := ClampToSingle(SkipCRe); fSkipCIm := ClampToSingle(SkipCIm);
+    dummyRefD[0] := 0.0;
+    dummyRefD[1] := 0.0;
+    dummyRefF[0] := 0.0;
+    dummyRefF[1] := 0.0;
+    curRow := 0;
+    for g := 0 to numActive - 1 do
+    begin
     jobs[g].Active := False;
     jobs[g].GPU := fGPUs[firstG + g];
     if g = numActive - 1 then
-      sliceH := Height - curRow
+    sliceH := Height - curRow
     else
-      sliceH := Round((Height * jobs[g].GPU.ComputeUnits) / totalCU);
+    sliceH := Round((Height * jobs[g].GPU.ComputeUnits) / totalCU);
     if sliceH <= 0 then Continue;
     jobs[g].StartRow := curRow;
     jobs[g].RowCount := sliceH;
@@ -984,22 +960,29 @@ begin
     slicePixels := Width * sliceH;
     sliceStartImD := startIm + jobs[g].StartRow * stepIm;
     if pFlag = 1 then
-      fSliceStartIm := ClampToSingle(sliceStartImD * invScaleD)
+    fSliceStartIm := ClampToSingle(sliceStartImD * invScaleD)
     else
-      fSliceStartIm := single(sliceStartImD);
+    fSliceStartIm
+    := single(sliceStartImD);
+    if jobs[g].GPU.SupportsFP64 then
+    begin
     if (pFlag = 1) and (Length(RefOrbit) >= 2) then
-      jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
-        CL_MEM_COPY_HOST_PTR, Length(RefOrbit) * SizeOf(single), @RefOrbit[0], @err)
+    jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
+    CL_MEM_COPY_HOST_PTR, Length(RefOrbit) * SizeOf(double), @RefOrbit[0], @err)
     else
-      jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
-        CL_MEM_COPY_HOST_PTR, 2 * SizeOf(single), @dummyRef[0], @err);
+    jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
+    CL_MEM_COPY_HOST_PTR, 2 * SizeOf(double), @dummyRefD[0], @err);
+    end
+    else
+    jobs[g].bufRef := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_READ_ONLY or
+    CL_MEM_COPY_HOST_PTR, 2 * SizeOf(single), @dummyRefF[0], @err);
     if err <> CL_SUCCESS then Exit;
-    jobs[g].bufIter := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_WRITE_ONLY,
-      slicePixels * SizeOf(int32), nil, @err);
+    jobs[g].bufIter := clCreateBuffer(jobs[g].GPU.Context,
+    CL_MEM_WRITE_ONLY, slicePixels * SizeOf(int32), nil, @err);
     jobs[g].bufSmooth := clCreateBuffer(jobs[g].GPU.Context,
-      CL_MEM_WRITE_ONLY, slicePixels * SizeOf(single), nil, @err);
-    jobs[g].bufDEM := clCreateBuffer(jobs[g].GPU.Context, CL_MEM_WRITE_ONLY,
-      slicePixels * SizeOf(single), nil, @err);
+    CL_MEM_WRITE_ONLY, slicePixels * SizeOf(single), nil, @err);
+    jobs[g].bufDEM := clCreateBuffer(jobs[g].GPU.Context,
+    CL_MEM_WRITE_ONLY, slicePixels * SizeOf(single), nil, @err);
     jobs[g].Active := True;
     clSetKernelArg(jobs[g].GPU.KernelJulia, 0, SizeOf(int32), @Width);
     clSetKernelArg(jobs[g].GPU.KernelJulia, 1, SizeOf(int32), @sliceH);
@@ -1009,43 +992,43 @@ begin
     clSetKernelArg(jobs[g].GPU.KernelJulia, 5, SizeOf(int32), @fType);
     if jobs[g].GPU.SupportsFP64 then
     begin
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 6, SizeOf(double), @jcx);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 7, SizeOf(double), @jcy);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 8, SizeOf(double), @startRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 9, SizeOf(double), @sliceStartImD);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 10, SizeOf(double), @stepRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 11, SizeOf(double), @stepIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 12, SizeOf(double), @invScaleD);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 13, SizeOf(double), @scaleD);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 14, SizeOf(Tcl_mem), @jobs[g].bufRef);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 15, SizeOf(int32), @MaxRefIter);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 16, SizeOf(int32), @SkipIter);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 17, SizeOf(double), @SkipARe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 18, SizeOf(double), @SkipAIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 19, SizeOf(double), @SkipBRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 20, SizeOf(double), @SkipBIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 21, SizeOf(double), @SkipCRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 22, SizeOf(double), @SkipCIm);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 6, SizeOf(double), @jcx);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 7, SizeOf(double), @jcy);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 8, SizeOf(double), @startRe);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 9, SizeOf(double), @sliceStartImD);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 10, SizeOf(double), @stepRe);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 11, SizeOf(double), @stepIm);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 12, SizeOf(double), @invScaleD);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 13, SizeOf(double), @scaleD);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 14, SizeOf(Tcl_mem), @jobs[g].bufRef);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 15, SizeOf(int32), @MaxRefIter);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 16, SizeOf(int32), @SkipIter);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 17, SizeOf(double), @SkipARe);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 18, SizeOf(double), @SkipAIm);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 19, SizeOf(double), @SkipBRe);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 20, SizeOf(double), @SkipBIm);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 21, SizeOf(double), @SkipCRe);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 22, SizeOf(double), @SkipCIm);
     end
     else
     begin
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 6, SizeOf(single), @fJcx);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 7, SizeOf(single), @fJcy);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 8, SizeOf(single), @fStartRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 9, SizeOf(single), @fSliceStartIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 10, SizeOf(single), @fStepRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 11, SizeOf(single), @fStepIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 12, SizeOf(single), @fInvScale);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 13, SizeOf(single), @fScale);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 14, SizeOf(Tcl_mem), @jobs[g].bufRef);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 15, SizeOf(int32), @MaxRefIter);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 16, SizeOf(int32), @SkipIter);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 17, SizeOf(single), @fSkipARe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 18, SizeOf(single), @fSkipAIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 19, SizeOf(single), @fSkipBRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 20, SizeOf(single), @fSkipBIm);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 21, SizeOf(single), @fSkipCRe);
-      clSetKernelArg(jobs[g].GPU.KernelJulia, 22, SizeOf(single), @fSkipCIm);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 6, SizeOf(single), @fJcx);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 7, SizeOf(single), @fJcy);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 8, SizeOf(single), @fStartRe);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 9, SizeOf(single), @fSliceStartIm);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 10, SizeOf(single), @fStepRe);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 11, SizeOf(single), @fStepIm);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 12, SizeOf(single), @fInvScale);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 13, SizeOf(single), @fScale);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 14, SizeOf(Tcl_mem), @jobs[g].bufRef);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 15, SizeOf(int32), @MaxRefIter);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 16, SizeOf(int32), @SkipIter);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 17, SizeOf(single), @fSkipARe);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 18, SizeOf(single), @fSkipAIm);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 19, SizeOf(single), @fSkipBRe);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 20, SizeOf(single), @fSkipBIm);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 21, SizeOf(single), @fSkipCRe);
+    clSetKernelArg(jobs[g].GPU.KernelJulia, 22, SizeOf(single), @fSkipCIm);
     end;
     clSetKernelArg(jobs[g].GPU.KernelJulia, 23, SizeOf(Tcl_mem), @jobs[g].bufIter);
     clSetKernelArg(jobs[g].GPU.KernelJulia, 24, SizeOf(Tcl_mem), @jobs[g].bufSmooth);
@@ -1053,32 +1036,31 @@ begin
     globalWork[0] := Width;
     globalWork[1] := sliceH;
     clEnqueueNDRangeKernel(jobs[g].GPU.Queue, jobs[g].GPU.KernelJulia,
-      2, nil, @globalWork[0], nil, 0, nil, nil);
-  end;
-  try
+    2, nil, @globalWork[0], nil, 0, nil, nil);
+    end;
+    try
     for g := 0 to numActive - 1 do
     begin
-      if not jobs[g].Active then Continue;
-      if Assigned(clFinish) then clFinish(jobs[g].GPU.Queue);
-      slicePixels := Width * jobs[g].RowCount;
-      clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufIter, CL_TRUE,
-        0, slicePixels * SizeOf(int32), @OutIter[jobs[g].StartRow * Width], 0, nil, nil);
-      clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufSmooth, CL_TRUE,
-        0, slicePixels * SizeOf(single), @OutSmooth[jobs[g].StartRow * Width], 0, nil, nil);
-      clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufDEM, CL_TRUE,
-        0, slicePixels * SizeOf(single), @OutDEM[jobs[g].StartRow * Width], 0, nil, nil);
+    if not jobs[g].Active then Continue;
+    if Assigned(clFinish) then clFinish(jobs[g].GPU.Queue);
+    slicePixels := Width * jobs[g].RowCount;
+    clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufIter, CL_TRUE,
+    0, slicePixels * SizeOf(int32), @OutIter[jobs[g].StartRow * Width], 0, nil, nil);
+    clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufSmooth, CL_TRUE,
+    0, slicePixels * SizeOf(single), @OutSmooth[jobs[g].StartRow * Width], 0, nil, nil);
+    clEnqueueReadBuffer(jobs[g].GPU.Queue, jobs[g].bufDEM, CL_TRUE,
+    0, slicePixels * SizeOf(single), @OutDEM[jobs[g].StartRow * Width], 0, nil, nil);
     end;
     Result := True;
-  finally
+    finally
     for g := 0 to numActive - 1 do
-      if jobs[g].Active then
-      begin
-        clReleaseMemObject(jobs[g].bufDEM);
-        clReleaseMemObject(jobs[g].bufSmooth);
-        clReleaseMemObject(jobs[g].bufIter);
-        clReleaseMemObject(jobs[g].bufRef);
-      end;
-  end;
-end;
-
-end.
+    if jobs[g].Active then
+    begin
+    clReleaseMemObject(jobs[g].bufDEM);
+    clReleaseMemObject(jobs[g].bufSmooth);
+    clReleaseMemObject(jobs[g].bufIter);
+    clReleaseMemObject(jobs[g].bufRef);
+    end;
+    end;
+    end;
+    end.
