@@ -210,6 +210,7 @@ type
     BookmarkOpenDialog: TOpenDialog;
     Formula: TComboBox;
     EngineSelection: TComboBox;
+    PaletteCycleBtn: TSpeedButton;
     VideoRenderingLabel: TLabel;
     MiniMapPaintBox: TPaintBox;
     PresetComboBox: TComboBox;
@@ -315,6 +316,7 @@ type
     procedure JuliaImageMouseUp(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: integer);
     procedure JuliaImageResize(Sender: TObject);
+    procedure PaletteCycleBtnClick(Sender: TObject);
     procedure PaletteTrackBarChange(Sender: TObject);
     procedure PresetComboBoxChange(Sender: TObject);
     procedure RadioGroup1SelectionChanged(Sender: TObject);
@@ -423,6 +425,12 @@ type
     FFmpegDownloadStatus: string;
     SavedBookmarkFiles: TStringList;
     BuiltinPresetCount: integer;
+    MiniMapLastIsJulia: boolean;
+    MiniMapLastJcx: double;
+    MiniMapLastJcy: double;
+    PaletteCycleTimer: TTimer;
+
+    procedure PaletteCycleTimerTimer(Sender: TObject);
 
     procedure PopulateSavedBookmarks;
     procedure ApplyBookmarkFromFile(const FileName: string; ResetPresetIndex: boolean);
@@ -432,7 +440,8 @@ type
 
     procedure FFmpegAnimTimerTimer(Sender: TObject);
     procedure OnFFmpegSearchFinished(const APaths: TStrings);
-    function BuildProposedVideoFileName(DirChoice, VideoFPS: integer): string;
+    function BuildProposedVideoFileName(DirChoice, VideoFPS: integer;
+      CycleCount: integer = 0): string;
     procedure SyncVideoSaveDialogFilter;
     function TryRenderOnGPU(targetW, targetH: int64): boolean;
     procedure UpdateHistoryButtons;
@@ -4543,6 +4552,7 @@ begin
   ExportZoomSeqBtn.Enabled := True;
   ProgressBar1.Style := pbstNormal;
   ProgressBar2.Style := pbstNormal;
+  PaletteCycleBtn.Enabled := True;
 
   Timer1.Enabled := False;
   Timer1Timer(nil);
@@ -4576,6 +4586,14 @@ begin
   Formula.Enabled := False;
   ExportZoomSeqBtn.Enabled := False;
   Timer1.Enabled := True;
+  if Assigned(PaletteCycleTimer) and PaletteCycleTimer.Enabled then
+  begin
+    PaletteCycleTimer.Enabled := False;
+    PaletteCycleBtn.Caption := 'Cycle';
+    PaletteCycleBtn.Font.Color := clDefault;
+  end;
+  PaletteCycleBtn.Enabled := False;
+
 end;
 
 {$IFDEF UNIX}
@@ -5037,6 +5055,16 @@ begin
   BookmarkSaveDialog.Options := BookmarkSaveDialog.Options + [ofOverwritePrompt];
   SyncVideoSaveDialogFilter;
 
+  PaletteCycleTimer := TTimer.Create(Self);
+  PaletteCycleTimer.Interval := 33; // ~30 FPS smooth color cycling
+  PaletteCycleTimer.Enabled := False;
+  PaletteCycleTimer.OnTimer := @PaletteCycleTimerTimer;
+
+  PaletteCycleBtn.Caption := 'Cycle';
+  PaletteCycleBtn.Hint := 'Start / Pause live palette color cycling';
+  PaletteCycleBtn.ShowHint := True;
+  PaletteCycleBtn.OnClick := @PaletteCycleBtnClick;
+
 end;
 
 
@@ -5311,7 +5339,8 @@ begin
     Result := Copy(s, 1, 4) + '...' + Copy(s, Length(s) - 3, 4);
 end;
 
-function TForm1.BuildProposedVideoFileName(DirChoice, VideoFPS: integer): string;
+function TForm1.BuildProposedVideoFileName(DirChoice, VideoFPS: integer;
+  CycleCount: integer = 0): string;
 var
   formulaTag, dirTag, coordTag, zoomTag: string;
   centerX, centerY: TQDouble;
@@ -5327,8 +5356,11 @@ begin
     dirTag := 'ZoomIn'
   else if DirChoice = mrNo then
     dirTag := 'ZoomOut'
+  else if DirChoice = mrRetry then
+    dirTag := Format('PaletteCycle_%dx', [Max(1, CycleCount)])
   else
     dirTag := 'RoundTrip';
+
 
   if RadioGroup1.ItemIndex = 0 then
   begin
@@ -5367,23 +5399,33 @@ begin
 end;
 
 procedure TForm1.ExportZoomSeqBtnClick(Sender: TObject);
+const
+  FRAMES_PER_CYCLE = 256;
 var
   framesStr, fpsStr, outFile, ext, tempDir, srcFile, dstFile, errLog: string;
-  numFrames, videoFPS, totalOutputFrames, holdFrames, hIdx, k, idx,
-  mirrorIdx, dirChoice, totalWorkSteps: integer;
+  numFrames, numCycles, cycleIdx, videoFPS, totalOutputFrames,
+  holdFrames, hIdx, k, idx, mirrorIdx, dirChoice, totalWorkSteps,
+  origPhase, nextPhase: integer;
   t, startZoom, scaleFactor, pct, durationSec: double;
   deepCxmin, deepCxmax, deepCymin, deepCymax: TQDouble;
   deepCenterX, deepCenterY: TQDouble;
   deepHalfX, deepHalfY, curHalfX, curHalfY: TQDouble;
   deepZoomQD, deepMoveX, deepMoveY, curZoomQD: TQDouble;
   origMZoom: extended;
-  isMandel, isMKV, muxOK: boolean;
+  isMandel, isMKV, isCycleMode, muxOK: boolean;
   AVI: TSimpleAVIWriter;
   Png: TPortableNetworkGraphic;
   curBmp: TBitmap;
   Proc: TProcess;
 begin
   if (not ThreadsDone) or Saving then Exit;
+
+  if Assigned(PaletteCycleTimer) and PaletteCycleTimer.Enabled then
+  begin
+    PaletteCycleTimer.Enabled := False;
+    PaletteCycleBtn.Caption := 'Cycle';
+    PaletteCycleBtn.Font.Color := clDefault;
+  end;
 
   isMandel := (RadioGroup1.ItemIndex = 0);
   if isMandel then
@@ -5393,32 +5435,56 @@ begin
 
   if startZoom <= 1.05 then
   begin
-    MessageBox(0,
-      PChar('Zoom into a deeper region first (e.g., 100x to 10^25x) before exporting a zoom video.'),
-      PChar('Zoom Required'), MB_ICONINFORMATION);
-    Exit;
+    dirChoice := QuestionDlg('Export Fractal Video',
+      'Current view is at 1x zoom. Export a seamless Palette Cycling video?',
+      mtConfirmation, [mrRetry, 'Palette Cycle (0 -> 255 Loop)',
+      mrCancel, 'Cancel'], 0);
+  end
+  else
+  begin
+    dirChoice := QuestionDlg('Export Fractal Video',
+      'Select the video sequence mode:', mtConfirmation,
+      [mrYes, 'Zoom-In (1x -> Deep)', mrNo, 'Zoom-Out (Deep -> 1x)',
+      mrAll, 'Both (1x -> Deep -> 1x)', mrRetry,
+      'Palette Cycle (0 -> 255 Loop)', mrCancel, 'Cancel'], 0);
   end;
-
-  dirChoice := QuestionDlg('Zoom Video Direction',
-    'Select the zoom video sequence mode:', mtConfirmation,
-    [mrYes, 'Zoom-In (1x -> Deep)', mrNo, 'Zoom-Out (Deep -> 1x)',
-    mrAll, 'Both (1x -> Deep -> 1x)', mrCancel, 'Cancel'], 0);
   if (dirChoice = mrCancel) or (dirChoice = mrNone) then Exit;
 
-  framesStr := '180';
-  if not InputQuery('Export Zoom Video - Frame Count',
-    'Number of unique frames per leg (e.g., 180, 300, 600):', framesStr) then Exit;
+  isCycleMode := (dirChoice = mrRetry);
+  numCycles := 1;
 
-  numFrames := StrToIntDef(Trim(framesStr), 0);
-  if (numFrames < 2) or (numFrames > 10000) then
+  if isCycleMode then
   begin
-    MessageBox(0, PChar('Please enter a frame count between 2 and 10000.'),
-      PChar('Invalid Frame Count'), MB_ICONWARNING);
-    Exit;
+    framesStr := '3';
+    if not InputQuery('Export Palette Cycle Video - Cycles',
+      'Number of complete 256-frame cycles (1 to 100):', framesStr) then Exit;
+
+    numCycles := StrToIntDef(Trim(framesStr), 0);
+    if (numCycles < 1) or (numCycles > 100) then
+    begin
+      MessageBox(0, PChar('Please enter a cycle count between 1 and 100.'),
+        PChar('Invalid Cycle Count'), MB_ICONWARNING);
+      Exit;
+    end;
+    numFrames := FRAMES_PER_CYCLE;
+  end
+  else
+  begin
+    framesStr := '180';
+    if not InputQuery('Export Zoom Video - Frame Count',
+      'Number of unique frames per leg (e.g., 180, 300, 600):', framesStr) then Exit;
+
+    numFrames := StrToIntDef(Trim(framesStr), 0);
+    if (numFrames < 2) or (numFrames > 10000) then
+    begin
+      MessageBox(0, PChar('Please enter a frame count between 2 and 10000.'),
+        PChar('Invalid Frame Count'), MB_ICONWARNING);
+      Exit;
+    end;
   end;
 
   fpsStr := '30';
-  if not InputQuery('Export Zoom Video - Frame Rate (FPS)',
+  if not InputQuery('Export Video - Frame Rate (FPS)',
     'Playback frame rate in FPS (e.g., 15 = slow/long, 24 = cinema, 30 = standard, 60 = fast):',
     fpsStr) then Exit;
 
@@ -5432,8 +5498,8 @@ begin
 
   CheckSynchronize;
   SyncVideoSaveDialogFilter;
-  VideoSaveDialog.Title := Format('Export %d FPS Zoom Video', [videoFPS]);
-  VideoSaveDialog.FileName := BuildProposedVideoFileName(dirChoice, videoFPS);
+  VideoSaveDialog.Title := Format('Export %d FPS Fractal Video', [videoFPS]);
+  VideoSaveDialog.FileName := BuildProposedVideoFileName(dirChoice, videoFPS, numCycles);
 
   if not VideoSaveDialog.Execute then Exit;
 
@@ -5449,6 +5515,7 @@ begin
     if ext <> '.avi' then outFile := ChangeFileExt(outFile, '.avi');
   end;
 
+  origPhase := PaletteTrackBar.Position;
   deepCxmin := cxminabs;
   deepCxmax := cxmaxabs;
   deepCymin := cyminabs;
@@ -5474,12 +5541,19 @@ begin
   muxOK := True;
   errLog := '';
 
-  holdFrames := videoFPS * 2; // 2-second stillness at start, peak zoom, and end
-  if dirChoice = mrAll then
-    totalWorkSteps := (numFrames * 2 - 1) + (holdFrames * 3)
-  // Start hold + Peak hold + End hold
+  if isCycleMode then
+  begin
+    holdFrames := 0;
+    totalWorkSteps := FRAMES_PER_CYCLE * numCycles;
+  end
   else
-    totalWorkSteps := numFrames + (holdFrames * 2);          // Start hold + End hold
+  begin
+    holdFrames := videoFPS * 2;
+    if dirChoice = mrAll then
+      totalWorkSteps := (numFrames * 2 - 1) + (holdFrames * 3)
+    else
+      totalWorkSteps := numFrames + (holdFrames * 2);
+  end;
 
   totalOutputFrames := 0;
 
@@ -5508,129 +5582,141 @@ begin
           JuliaImage.Height, videoFPS);
     end;
 
-    // Render unique frames once (Zoom-In for mrYes/mrAll, Zoom-Out for mrNo)
-    // Keeping the focal point strictly centered on screen throughout
-    for idx := 0 to numFrames - 1 do
+    if isCycleMode then
     begin
-      if CancelBatchExport then Break;
-
-      if dirChoice = mrNo then
-        k := idx                    // Zoom-Out: deep -> 1x
-      else
-        k := (numFrames - 1) - idx; // Zoom-In & Both: 1x -> deep
-
-      t := k / (numFrames - 1);
-      scaleFactor := Power(startZoom, t);
-
-      if isMandel then
+      if (IterBufWidth <= 0) or (IterBufHeight <= 0) or
+        (Length(IterBuffer) <> IterBufWidth * IterBufHeight) or
+        (IterBufIsMandelbrot <> isMandel) then
       begin
-        curHalfX := QDMulDouble(deepHalfX, scaleFactor);
-        curHalfY := QDMulDouble(deepHalfY, scaleFactor);
-
-        cxminabs := QDSub(deepCenterX, curHalfX);
-        cxmaxabs := QDAdd(deepCenterX, curHalfX);
-        cyminabs := QDSub(deepCenterY, curHalfY);
-        cymaxabs := QDAdd(deepCenterY, curHalfY);
-        cxmin := cxminabs;
-        cxmax := cxmaxabs;
-        cymin := cyminabs;
-        cymax := cymaxabs;
-        MZoom := origMZoom / scaleFactor;
-      end
-      else
-      begin
-        curZoomQD := QDDivDouble(deepZoomQD, scaleFactor);
-        zoom := curZoomQD;
-        moveX := deepMoveX;
-        moveY := deepMoveY;
+        ThreadsDone := False;
+        BitBtn2Click(nil);
+        repeat
+          Application.ProcessMessages;
+          Sleep(5);
+        until ThreadsDone or CancelBatchExport;
       end;
 
-      UpdateInfo();
-      ThreadsDone := False;
-      BitBtn2Click(nil);
+      // 1. Generate the 256 frames for the first cycle once
+      for idx := 0 to FRAMES_PER_CYCLE - 1 do
+      begin
+        if CancelBatchExport then Break;
 
-      repeat
+        nextPhase := (origPhase + idx) mod 256;
+        BaseColorsDirty := True;
+        PaletteTrackBar.Position := nextPhase;
+        RecolorActiveFractal;
+
+        if isMandel then
+          curBmp := MandelbrotImage.Picture.Bitmap
+        else
+          curBmp := JuliaImage.Picture.Bitmap;
+
+        Inc(totalOutputFrames);
+        if isMKV then
+        begin
+          Png.Assign(curBmp);
+          Png.SaveToFile(tempDir + Format('frame_%4.4d.png', [totalOutputFrames]));
+        end
+        else
+          AVI.AddBitmapFrame(curBmp);
+
+        pct := (totalOutputFrames * 100.0) / totalWorkSteps;
+        if isMKV then pct := pct * 0.90;
+        VideoRenderingLabel.Caption :=
+          Format('  Exporting cycle 1 / %d: %.1f%% (%d / %d frames) — Esc to cancel  ',
+          [numCycles, pct, totalOutputFrames, totalWorkSteps]);
+        VideoRenderingLabel.BringToFront;
         Application.ProcessMessages;
-        Sleep(5);
-      until ThreadsDone or CancelBatchExport;
+      end;
 
-      if CancelBatchExport then Break;
-
-      if isMandel then
-        curBmp := MandelbrotImage.Picture.Bitmap
-      else
-        curBmp := JuliaImage.Picture.Bitmap;
-
-      Inc(totalOutputFrames);
-      if isMKV then
+      // 2. Repeat the already-generated 256 frames for cycles 2..numCycles
+      for cycleIdx := 2 to numCycles do
       begin
-        Png.Assign(curBmp);
-        Png.SaveToFile(tempDir + Format('frame_%4.4d.png', [totalOutputFrames]));
-      end
-      else
-        AVI.AddBitmapFrame(curBmp);
-
-      pct := (totalOutputFrames * 100.0) / totalWorkSteps;
-      if isMKV then pct := pct * 0.90;
-      VideoRenderingLabel.Caption :=
-        Format('  Exporting video: %.1f%% (%d / %d frames) — Esc to cancel  ',
-        [pct, totalOutputFrames, totalWorkSteps]);
-      VideoRenderingLabel.BringToFront;
-      Application.ProcessMessages;
-
-      // Hold 2 seconds on the initial frame (idx = 0) AND on the final/peak frame (idx = numFrames - 1)
-      if (idx = 0) or (idx = numFrames - 1) then
-      begin
-        srcFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
-        mirrorIdx := totalOutputFrames - 1; // 0-based index in AVI writer
-
-        for hIdx := 1 to holdFrames do
+        if CancelBatchExport then Break;
+        for idx := 0 to FRAMES_PER_CYCLE - 1 do
         begin
           if CancelBatchExport then Break;
           Inc(totalOutputFrames);
           if isMKV then
           begin
+            srcFile := tempDir + Format('frame_%4.4d.png', [idx + 1]);
             dstFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
             CopyFile(srcFile, dstFile);
           end
           else
-            AVI.RepeatFrame(mirrorIdx);
+            AVI.RepeatFrame(idx);
 
           pct := (totalOutputFrames * 100.0) / totalWorkSteps;
           if isMKV then pct := pct * 0.90;
           VideoRenderingLabel.Caption :=
-            Format('  Exporting video: %.1f%% (%d / %d frames) — Esc to cancel  ',
-            [pct, totalOutputFrames, totalWorkSteps]);
+            Format('  Repeating cycle %d / %d: %.1f%% (%d / %d frames) — Esc to cancel  ', [cycleIdx, numCycles, pct, totalOutputFrames, totalWorkSteps]);
           VideoRenderingLabel.BringToFront;
           Application.ProcessMessages;
         end;
       end;
-    end;
-
-    // For 2-way (Round-Trip) videos, mirror the unique zoom-in frames in reverse
-    // (unique zoom-in frames are at 1-based PNG indices: 1, then (2 + holdFrames)..(numFrames + holdFrames))
-    if (dirChoice = mrAll) and (not CancelBatchExport) then
+    end
+    else
     begin
-      for mirrorIdx := numFrames - 2 downto 0 do
+      // Zoom video rendering (Zoom-In, Zoom-Out, Both)
+      for idx := 0 to numFrames - 1 do
       begin
         if CancelBatchExport then Break;
-        Inc(totalOutputFrames);
-        if isMKV then
+
+        if dirChoice = mrNo then
+          k := idx
+        else
+          k := (numFrames - 1) - idx;
+
+        t := k / (numFrames - 1);
+        scaleFactor := Power(startZoom, t);
+
+        if isMandel then
         begin
-          if mirrorIdx = 0 then
-            srcFile := tempDir + 'frame_0001.png'
-          else
-            srcFile := tempDir + Format('frame_%4.4d.png', [mirrorIdx + 1 + holdFrames]);
-          dstFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
-          CopyFile(srcFile, dstFile);
+          curHalfX := QDMulDouble(deepHalfX, scaleFactor);
+          curHalfY := QDMulDouble(deepHalfY, scaleFactor);
+
+          cxminabs := QDSub(deepCenterX, curHalfX);
+          cxmaxabs := QDAdd(deepCenterX, curHalfX);
+          cyminabs := QDSub(deepCenterY, curHalfY);
+          cymaxabs := QDAdd(deepCenterY, curHalfY);
+          cxmin := cxminabs;
+          cxmax := cxmaxabs;
+          cymin := cyminabs;
+          cymax := cymaxabs;
+          MZoom := origMZoom / scaleFactor;
         end
         else
         begin
-          if mirrorIdx = 0 then
-            AVI.RepeatFrame(0)
-          else
-            AVI.RepeatFrame(mirrorIdx + holdFrames);
+          curZoomQD := QDDivDouble(deepZoomQD, scaleFactor);
+          zoom := curZoomQD;
+          moveX := deepMoveX;
+          moveY := deepMoveY;
         end;
+
+        UpdateInfo();
+        ThreadsDone := False;
+        BitBtn2Click(nil);
+
+        repeat
+          Application.ProcessMessages;
+          Sleep(5);
+        until ThreadsDone or CancelBatchExport;
+
+        if CancelBatchExport then Break;
+
+        if isMandel then
+          curBmp := MandelbrotImage.Picture.Bitmap
+        else
+          curBmp := JuliaImage.Picture.Bitmap;
+
+        Inc(totalOutputFrames);
+        if isMKV then
+        begin
+          Png.Assign(curBmp);
+          Png.SaveToFile(tempDir + Format('frame_%4.4d.png', [totalOutputFrames]));
+        end
+        else
+          AVI.AddBitmapFrame(curBmp);
 
         pct := (totalOutputFrames * 100.0) / totalWorkSteps;
         if isMKV then pct := pct * 0.90;
@@ -5639,23 +5725,53 @@ begin
           [pct, totalOutputFrames, totalWorkSteps]);
         VideoRenderingLabel.BringToFront;
         Application.ProcessMessages;
+        if (idx = 0) or (idx = numFrames - 1) then
+        begin
+          srcFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
+          mirrorIdx := totalOutputFrames - 1;
+          for hIdx := 1 to holdFrames do
+          begin
+            if CancelBatchExport then Break;
+            Inc(totalOutputFrames);
+            if isMKV then
+            begin
+              dstFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
+              CopyFile(srcFile, dstFile);
+            end
+            else
+              AVI.RepeatFrame(mirrorIdx);
+            pct := (totalOutputFrames * 100.0) / totalWorkSteps;
+            if isMKV then pct := pct * 0.90;
+            VideoRenderingLabel.Caption :=
+              Format('  Exporting video: %.1f%% (%d / %d frames) — Esc to cancel  ',
+              [pct, totalOutputFrames, totalWorkSteps]);
+            VideoRenderingLabel.BringToFront;
+            Application.ProcessMessages;
+          end;
+        end;
       end;
-
-      // Hold 2 seconds at the end of the Round-Trip video on the 1x overview frame
-      if not CancelBatchExport then
+      if (dirChoice = mrAll) and (not CancelBatchExport) then
       begin
-        for hIdx := 1 to holdFrames do
+        for mirrorIdx := numFrames - 2 downto 0 do
         begin
           if CancelBatchExport then Break;
           Inc(totalOutputFrames);
           if isMKV then
           begin
+            if mirrorIdx = 0 then
+              srcFile := tempDir + 'frame_0001.png'
+            else
+              srcFile := tempDir + Format('frame_%4.4d.png', [mirrorIdx + 1 + holdFrames]);
             dstFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
-            CopyFile(tempDir + 'frame_0001.png', dstFile);
+            CopyFile(srcFile, dstFile);
           end
           else
-            AVI.RepeatFrame(0);
-
+          begin
+            if mirrorIdx = 0 then
+              AVI.RepeatFrame(0)
+            else
+              AVI.RepeatFrame(mirrorIdx + holdFrames);
+          end;
           pct := (totalOutputFrames * 100.0) / totalWorkSteps;
           if isMKV then pct := pct * 0.90;
           VideoRenderingLabel.Caption :=
@@ -5664,9 +5780,30 @@ begin
           VideoRenderingLabel.BringToFront;
           Application.ProcessMessages;
         end;
+        if not CancelBatchExport then
+        begin
+          for hIdx := 1 to holdFrames do
+          begin
+            if CancelBatchExport then Break;
+            Inc(totalOutputFrames);
+            if isMKV then
+            begin
+              dstFile := tempDir + Format('frame_%4.4d.png', [totalOutputFrames]);
+              CopyFile(tempDir + 'frame_0001.png', dstFile);
+            end
+            else
+              AVI.RepeatFrame(0);
+            pct := (totalOutputFrames * 100.0) / totalWorkSteps;
+            if isMKV then pct := pct * 0.90;
+            VideoRenderingLabel.Caption :=
+              Format('  Exporting video: %.1f%% (%d / %d frames) — Esc to cancel  ',
+              [pct, totalOutputFrames, totalWorkSteps]);
+            VideoRenderingLabel.BringToFront;
+            Application.ProcessMessages;
+          end;
+        end;
       end;
     end;
-
     if Assigned(AVI) then
     begin
       AVI.Finish;
@@ -5729,20 +5866,29 @@ begin
     FreeAndNil(AVI);
     FreeAndNil(Png);
     VideoRenderingLabel.Visible := False;
-    cxminabs := deepCxmin;
-    cxmaxabs := deepCxmax;
-    cyminabs := deepCymin;
-    cymaxabs := deepCymax;
-    cxmin := cxminabs;
-    cxmax := cxmaxabs;
-    cymin := cyminabs;
-    cymax := cymaxabs;
-    MZoom := origMZoom;
-    zoom := deepZoomQD;
-    moveX := deepMoveX;
-    moveY := deepMoveY;
-    UpdateInfo();
-    BitBtn2Click(nil);
+    if isCycleMode then
+    begin
+      BaseColorsDirty := True;
+      PaletteTrackBar.Position := origPhase;
+      RecolorActiveFractal;
+    end
+    else
+    begin
+      cxminabs := deepCxmin;
+      cxmaxabs := deepCxmax;
+      cyminabs := deepCymin;
+      cymaxabs := deepCymax;
+      cxmin := cxminabs;
+      cxmax := cxmaxabs;
+      cymin := cyminabs;
+      cymax := cymaxabs;
+      MZoom := origMZoom;
+      zoom := deepZoomQD;
+      moveX := deepMoveX;
+      moveY := deepMoveY;
+      UpdateInfo();
+      BitBtn2Click(nil);
+    end;
   end;
   durationSec := totalOutputFrames / videoFPS;
   if CancelBatchExport then
@@ -5754,7 +5900,7 @@ begin
       PChar('MKV Export Error'), MB_ICONERROR)
   else
     MessageBox(0, PChar(Format(
-      'Zoom video (%d frames @ %d FPS, %.1f sec) saved to:%s%s',
+      'Fractal video (%d frames @ %d FPS, %.1f sec) saved to:%s%s',
       [totalOutputFrames, videoFPS, durationSec, LineEnding, outFile])),
       PChar('Video Export Complete'), MB_ICONINFORMATION);
 end;
@@ -5998,6 +6144,14 @@ begin
       if MiniMapPaintBox.Visible then
         UpdateMiniMap;
     end;
+    Key := 0;
+    Exit;
+  end;
+  // Toggle Live Palette Cycling with 'P'
+  if (Key = Ord('P')) and (Shift = []) then
+  begin
+    if Assigned(PaletteCycleBtn) and PaletteCycleBtn.Enabled then
+      PaletteCycleBtnClick(PaletteCycleBtn);
     Key := 0;
     Exit;
   end;
@@ -6392,6 +6546,38 @@ begin
   JuliaImage.Picture.Bitmap.SetSize(ixmax, iymax);
 end;
 
+procedure TForm1.PaletteCycleBtnClick(Sender: TObject);
+begin
+  if not ThreadsDone then Exit;
+
+  PaletteCycleTimer.Enabled := not PaletteCycleTimer.Enabled;
+  if PaletteCycleTimer.Enabled then
+  begin
+    PaletteCycleBtn.Caption := 'Pause';
+    PaletteCycleBtn.Font.Color := clBlue;
+  end
+  else
+  begin
+    PaletteCycleBtn.Caption := 'Cycle';
+    PaletteCycleBtn.Font.Color := clDefault;
+    UpdateMiniMap; // Sync Mini-Map once when paused
+  end;
+end;
+
+procedure TForm1.PaletteCycleTimerTimer(Sender: TObject);
+begin
+  if (not ThreadsDone) or Saving then
+  begin
+    PaletteCycleTimer.Enabled := False;
+    PaletteCycleBtn.Caption := 'Cycle';
+    PaletteCycleBtn.Font.Color := clDefault;
+    Exit;
+  end;
+
+  // Advance palette phase seamlessly (0..255 wrap-around)
+  PaletteTrackBar.Position := (PaletteTrackBar.Position + 1) mod 256;
+end;
+
 
 
 procedure TForm1.RadioGroup1SelectionChanged(Sender: TObject);
@@ -6408,6 +6594,7 @@ begin
       JuliaImage.Hide;
     end;
   end;
+  UpdateMiniMap;
 end;
 
 
@@ -7423,6 +7610,9 @@ begin
     Timer1.Enabled := False;
     if Assigned(FFmpegAnimTimer) then
       FFmpegAnimTimer.Enabled := False;
+    if Assigned(PaletteCycleTimer) then
+      PaletteCycleTimer.Enabled := False;
+
     if Assigned(FFmpegThread) then
     begin
       FFmpegThread.InitTerminate;
@@ -7454,11 +7644,12 @@ const
   MINI_MAX_ITER = 120;
 var
   w, h, x, y, iter, fType: integer;
-  cx, cy, zx, zy, zx2, zy2, ax, ay, cy2, dx, q, stepX, stepY: double;
+  cx, cy, zx, zy, zx2, zy2, ax, ay, tmp, cy2, dx, q, stepX, stepY: double;
+  jcxVal, jcyVal: double;
   LUT: TBGRPalette;
   rowPtr: PBGR;
   smoothVal: single;
-  insideCardioid: boolean;
+  insideCardioid, isJulia: boolean;
 begin
   if not Assigned(MiniMapPaintBox) then Exit;
   w := MiniMapPaintBox.Width;
@@ -7471,6 +7662,10 @@ begin
   MiniMapBitmap.PixelFormat := pf24bit;
 
   fType := Formula.ItemIndex;
+  isJulia := (RadioGroup1.ItemIndex = 1);
+  jcxVal := QDToDouble(jcx);
+  jcyVal := QDToDouble(jcy);
+
   LUT := BuildPaletteLUT(MINI_MAX_ITER, Form1.Pallette, PaletteTrackBar.Position,
     (DensityTrackBar.Max + DensityTrackBar.Min - DensityTrackBar.Position) / 10.0);
 
@@ -7489,29 +7684,12 @@ begin
       begin
         cx := -2.01 + x * stepX;
 
-        insideCardioid := False;
-        if fType = 0 then
+        if isJulia then
         begin
-          dx := cx + 1.0;
-          if (dx * dx + cy2) < 0.0625 then
-            insideCardioid := True
-          else
-          begin
-            dx := cx - 0.25;
-            q := dx * dx + cy2;
-            if (q * (q + dx)) < (0.25 * cy2) then
-              insideCardioid := True;
-          end;
-        end;
-
-        if insideCardioid then
-          iter := MINI_MAX_ITER
-        else
-        begin
-          zx := 0.0;
-          zy := 0.0;
-          zx2 := 0.0;
-          zy2 := 0.0;
+          zx := cx;
+          zy := cy;
+          zx2 := zx * zx;
+          zy2 := zy * zy;
           iter := 0;
           while (iter < MINI_MAX_ITER) and ((zx2 + zy2) < 256.0) do
           begin
@@ -7530,11 +7708,63 @@ begin
                 ay := zy;
               end;
             end;
-            zy := 2.0 * ax * ay + cy;
-            zx := ax * ax - ay * ay + cx;
+            tmp := ax * ax - ay * ay + jcxVal;
+            zy := 2.0 * ax * ay + jcyVal;
+            zx := tmp;
             zx2 := zx * zx;
             zy2 := zy * zy;
             Inc(iter);
+          end;
+        end
+        else
+        begin
+          insideCardioid := False;
+          if fType = 0 then
+          begin
+            dx := cx + 1.0;
+            if (dx * dx + cy2) < 0.0625 then
+              insideCardioid := True
+            else
+            begin
+              dx := cx - 0.25;
+              q := dx * dx + cy2;
+              if (q * (q + dx)) < (0.25 * cy2) then
+                insideCardioid := True;
+            end;
+          end;
+
+          if insideCardioid then
+            iter := MINI_MAX_ITER
+          else
+          begin
+            zx := 0.0;
+            zy := 0.0;
+            zx2 := 0.0;
+            zy2 := 0.0;
+            iter := 0;
+            while (iter < MINI_MAX_ITER) and ((zx2 + zy2) < 256.0) do
+            begin
+              case fType of
+                1: begin
+                  ax := Abs(zx);
+                  ay := Abs(zy);
+                end;
+                2: begin
+                  ax := zx;
+                  ay := -zy;
+                end;
+                else
+                begin
+                  ax := zx;
+                  ay := zy;
+                end;
+              end;
+              zy := 2.0 * ax * ay + cy;
+              zx := ax * ax - ay * ay + cx;
+              zx2 := zx * zx;
+              zy2 := zy * zy;
+              Inc(iter);
+            end;
           end;
         end;
 
@@ -7555,6 +7785,9 @@ begin
   MiniMapLastPhase := PaletteTrackBar.Position;
   MiniMapLastDensity := DensityTrackBar.Position;
   MiniMapLastFormula := fType;
+  MiniMapLastIsJulia := isJulia;
+  MiniMapLastJcx := jcxVal;
+  MiniMapLastJcy := jcyVal;
 end;
 
 procedure TForm1.UpdateMiniMap;
@@ -7565,7 +7798,10 @@ begin
     MiniMapPaintBox.Width) or (MiniMapBitmap.Height <> MiniMapPaintBox.Height) or
     (MiniMapLastPalette <> Form1.Pallette) or (MiniMapLastPhase <>
     PaletteTrackBar.Position) or (MiniMapLastDensity <> DensityTrackBar.Position) or
-    (MiniMapLastFormula <> Formula.ItemIndex) then
+    (MiniMapLastFormula <> Formula.ItemIndex) or
+    (MiniMapLastIsJulia <> (RadioGroup1.ItemIndex = 1)) or
+    ((RadioGroup1.ItemIndex = 1) and ((MiniMapLastJcx <> QDToDouble(jcx)) or
+    (MiniMapLastJcy <> QDToDouble(jcy)))) then
     BuildMiniMapBitmap;
 
   MiniMapPaintBox.BringToFront;
@@ -7578,7 +7814,7 @@ end;
 procedure TForm1.MiniMapPaintBoxPaint(Sender: TObject);
 var
   w, h, px, py, xLeft, xRight, yTop, yBottom: integer;
-  targetRe, targetIm: double;
+  targetRe, targetIm, zoomVal, halfSpan: double;
 begin
   w := MiniMapPaintBox.Width;
   h := MiniMapPaintBox.Height;
@@ -7596,7 +7832,6 @@ begin
 
   if RadioGroup1.ItemIndex = 0 then
   begin
-    // Mandelbrot mode: yellow zoom box (when zoomed in) + green crosshair
     xLeft := Round(((QDToDouble(cxminabs) + 2.01) / 4.02) * w);
     xRight := Round(((QDToDouble(cxmaxabs) + 2.01) / 4.02) * w);
     yTop := Round(((QDToDouble(cyminabs) + 2.01) / 4.02) * h);
@@ -7615,9 +7850,24 @@ begin
   end
   else
   begin
-    // Julia mode: aqua crosshair showing where (jcx, jcy) lies on the Mandelbrot set
-    targetRe := QDToDouble(jcx);
-    targetIm := QDToDouble(jcy);
+    zoomVal := QDToDouble(zoom);
+    if zoomVal <= 0.0 then zoomVal := 1.0;
+    halfSpan := 2.0 / zoomVal;
+    targetRe := QDToDouble(moveX);
+    targetIm := QDToDouble(moveY);
+
+    xLeft := Round(((targetRe - halfSpan + 2.01) / 4.02) * w);
+    xRight := Round(((targetRe + halfSpan + 2.01) / 4.02) * w);
+    yTop := Round(((targetIm - halfSpan + 2.01) / 4.02) * h);
+    yBottom := Round(((targetIm + halfSpan + 2.01) / 4.02) * h);
+
+    if ((xRight - xLeft) >= 4) and ((yBottom - yTop) >= 4) and
+      ((xRight - xLeft) < w - 2) then
+    begin
+      MiniMapPaintBox.Canvas.Pen.Color := clYellow;
+      MiniMapPaintBox.Canvas.Rectangle(xLeft, yTop, xRight, yBottom);
+    end;
+
     MiniMapPaintBox.Canvas.Pen.Color := clAqua;
   end;
 
@@ -7714,9 +7964,8 @@ begin
     end
     else
     begin
-      jcx := QDFromDouble(clickRe);
-      jcy := QDFromDouble(clickIm);
-      JuliaSync := True;
+      moveX := QDFromDouble(clickRe);
+      moveY := QDFromDouble(clickIm);
     end;
 
     UpdateInfo();
