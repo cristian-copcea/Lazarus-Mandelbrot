@@ -1613,7 +1613,7 @@ object Form1: TForm1
     00FFFFFFFFFFFF0F000000000000000080FFFFFFFFFFFF3F0000000000000000
     C0FF
   }
-  LCLVersion = '4.4.0.0'
+  LCLVersion = '4.8.0.0'
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
   OnKeyDown = FormKeyDown
@@ -2043,11 +2043,11 @@ object Form1: TForm1
           OnSelectionChanged = RadioGroup2SelectionChanged
         end
         object BitBtn2: TBitBtn
-          Left = 313
+          Left = 325
           Height = 35
           Top = 42
           Width = 45
-          Caption = 'Plot!'
+          Caption = 'Plot'
           TabOrder = 0
           OnClick = BitBtn2Click
         end
@@ -2080,7 +2080,7 @@ object Form1: TForm1
           OnSelectionChanged = RadioGroup1SelectionChanged
         end
         object BitBtn3: TBitBtn
-          Left = 357
+          Left = 364
           Height = 36
           Hint = 'Save original or resolution multiplied image'
           Top = 41
@@ -2092,7 +2092,7 @@ object Form1: TForm1
           OnClick = BitBtn3Click
         end
         object UpDown1: TUpDown
-          Left = 403
+          Left = 410
           Height = 35
           Hint = 'Resolution Multiplier Change'
           Top = 37
@@ -2105,7 +2105,7 @@ object Form1: TForm1
           OnChangingEx = UpDown1ChangingEx
         end
         object Label35: TLabel
-          Left = 424
+          Left = 431
           Height = 20
           Top = 52
           Width = 8
@@ -2140,7 +2140,7 @@ object Form1: TForm1
           ShowHint = True
         end
         object Label32: TLabel
-          Left = 435
+          Left = 442
           Height = 20
           Hint = 'Resolution multiplier'
           Top = 52
@@ -2239,12 +2239,20 @@ object Form1: TForm1
           Left = 174
           Height = 28
           Top = 49
-          Width = 125
+          Width = 145
+          DropDownCount = 10
           ItemHeight = 20
           Items.Strings = (
-            'Standard'
+            'Mandelbrot (z^2 + c)'
             'Burning Ship'
-            'Tricorn'
+            'Tricorn (Mandelbar)'
+            'Multibrot 3 (z^3 + c)'
+            'Multibrot 4 (z^4 + c)'
+            'Celtic'
+            'Buffalo'
+            'Phoenix'
+            'Newton (z^3 - 1)'
+            'Magnet Type I'
           )
           TabOrder = 12
           Text = 'Formula'
@@ -2471,6 +2479,14 @@ object Form1: TForm1
         'Julia: Golden Dragon Spiral'
         'Julia: Duady''s Rabbit'
         'Julia: Siegel Disk Spiral'
+        'Burning Ship: Armada Spire'
+        'Tricorn: Three-Horned Valley'
+        'Multibrot 3: Cubic Twin Spirals'
+        'Celtic: Stained Glass Cathedral'
+        'Buffalo: Horned Filigree'
+        'Phoenix: Feather Plumes (Julia)'
+        'Newton: 3-Root Kaleidoscope (Julia)'
+        'Magnet Type I: Magnetic Coral'
       )
       ParentFont = False
       TabOrder = 1

@@ -2137,6 +2137,197 @@ begin
   Result := MaxIter;
 end;
 
+function StepFractalFormula(FormulaType: integer; IsJulia: boolean;
+  var zx, zy, prevX, prevY, dzx, dzy: double;
+  cx, cy: double; UseDEM: boolean): boolean; inline;
+const
+  CONV_EPS2 = 1e-12;
+var
+  ax, ay, nx, ny, tmpD, r2, r4, denR, denI, denM2, numR, numI, qR, qI, dAdd: double;
+begin
+  Result := False;
+  if IsJulia then dAdd := 0.0 else dAdd := 1.0;
+
+  case FormulaType of
+    1: // Burning Ship
+    begin
+      ax := Abs(zx);
+      ay := Abs(zy);
+      if UseDEM then
+      begin
+        tmpD := 2.0 * (ax * dzx - ay * dzy) + dAdd;
+        dzy := 2.0 * (ax * dzy + ay * dzx);
+        dzx := tmpD;
+      end;
+      ny := 2.0 * ax * ay + cy;
+      nx := ax * ax - ay * ay + cx;
+      zx := nx;
+      zy := ny;
+    end;
+    2: // Tricorn (Mandelbar)
+    begin
+      ax := zx;
+      ay := -zy;
+      if UseDEM then
+      begin
+        tmpD := 2.0 * (ax * dzx - ay * dzy) + dAdd;
+        dzy := 2.0 * (ax * dzy + ay * dzx);
+        dzx := tmpD;
+      end;
+      ny := 2.0 * ax * ay + cy;
+      nx := ax * ax - ay * ay + cx;
+      zx := nx;
+      zy := ny;
+    end;
+    3: // Multibrot 3 (z^3 + c)
+    begin
+      if UseDEM then
+      begin
+        qR := 3.0 * (zx * zx - zy * zy);
+        qI := 6.0 * zx * zy;
+        tmpD := (qR * dzx - qI * dzy) + dAdd;
+        dzy := (qR * dzy + qI * dzx);
+        dzx := tmpD;
+      end;
+      nx := zx * (zx * zx - 3.0 * zy * zy) + cx;
+      ny := zy * (3.0 * zx * zx - zy * zy) + cy;
+      zx := nx;
+      zy := ny;
+    end;
+    4: // Multibrot 4 (z^4 + c)
+    begin
+      if UseDEM then
+      begin
+        qR := 4.0 * zx * (zx * zx - 3.0 * zy * zy);
+        qI := 4.0 * zy * (3.0 * zx * zx - zy * zy);
+        tmpD := (qR * dzx - qI * dzy) + dAdd;
+        dzy := (qR * dzy + qI * dzx);
+        dzx := tmpD;
+      end;
+      nx := zx * zx * zx * zx - 6.0 * zx * zx * zy * zy + zy * zy * zy * zy + cx;
+      ny := 4.0 * zx * zy * (zx * zx - zy * zy) + cy;
+      zx := nx;
+      zy := ny;
+    end;
+    5: // Celtic
+    begin
+      if UseDEM then
+      begin
+        tmpD := 2.0 * (zx * dzx - zy * dzy) + dAdd;
+        dzy := 2.0 * (zx * dzy + zy * dzx);
+        dzx := tmpD;
+      end;
+      nx := Abs(zx * zx - zy * zy) + cx;
+      ny := 2.0 * zx * zy + cy;
+      zx := nx;
+      zy := ny;
+    end;
+    6: // Buffalo
+    begin
+      if UseDEM then
+      begin
+        tmpD := 2.0 * (Abs(zx) * dzx - Abs(zy) * dzy) + dAdd;
+        dzy := 2.0 * (Abs(zx) * dzy + Abs(zy) * dzx);
+        dzx := tmpD;
+      end;
+      nx := Abs(zx * zx - zy * zy) + cx;
+      ny := 2.0 * Abs(zx * zy) + cy;
+      zx := nx;
+      zy := ny;
+    end;
+    7: // Phoenix
+    begin
+      if UseDEM then
+      begin
+        tmpD := 2.0 * (zx * dzx - zy * dzy) + dAdd;
+        dzy := 2.0 * (zx * dzy + zy * dzx);
+        dzx := tmpD;
+      end;
+      nx := zx * zx - zy * zy + cx + cy * prevX;
+      ny := 2.0 * zx * zy + cy * prevY;
+      prevX := zx;
+      prevY := zy;
+      zx := nx;
+      zy := ny;
+    end;
+    8: // Newton (z^3 - 1)
+    begin
+      if (not IsJulia) and (zx = 0.0) and (zy = 0.0) then
+      begin
+        zx := cx;
+        zy := cy;
+      end;
+      r2 := zx * zx - zy * zy;
+      r4 := 2.0 * zx * zy;
+      denR := 3.0 * r2;
+      denI := 3.0 * r4;
+      denM2 := denR * denR + denI * denI;
+      if denM2 < 1e-24 then
+        Exit(True);
+      numR := 2.0 * (zx * r2 - zy * r4) + 1.0;
+      numI := 2.0 * (zx * r4 + zy * r2);
+      if IsJulia then
+      begin
+        nx := (numR * denR + numI * denI) / denM2 + cx;
+        ny := (numI * denR - numR * denI) / denM2 + cy;
+      end
+      else
+      begin
+        nx := (numR * denR + numI * denI) / denM2 + 0.15 * cx;
+        ny := (numI * denR - numR * denI) / denM2 + 0.15 * cy;
+      end;
+      if ((nx - zx) * (nx - zx) + (ny - zy) * (ny - zy)) < CONV_EPS2 then
+      begin
+        zx := nx;
+        zy := ny;
+        Exit(True);
+      end;
+      zx := nx;
+      zy := ny;
+    end;
+    9: // Magnet Type I
+    begin
+      numR := zx * zx - zy * zy + cx - 1.0;
+      numI := 2.0 * zx * zy + cy;
+      denR := 2.0 * zx + cx - 2.0;
+      denI := 2.0 * zy + cy;
+      denM2 := denR * denR + denI * denI;
+      if denM2 < 1e-24 then
+      begin
+        zx := 100.0;
+        zy := 0.0;
+        Exit(False);
+      end;
+      qR := (numR * denR + numI * denI) / denM2;
+      qI := (numI * denR - numR * denI) / denM2;
+      nx := qR * qR - qI * qI;
+      ny := 2.0 * qR * qI;
+      if ((nx - 1.0) * (nx - 1.0) + ny * ny) < CONV_EPS2 then
+      begin
+        zx := nx;
+        zy := ny;
+        Exit(True);
+      end;
+      zx := nx;
+      zy := ny;
+    end;
+    else // 0: Mandelbrot
+    begin
+      if UseDEM then
+      begin
+        tmpD := 2.0 * (zx * dzx - zy * dzy) + dAdd;
+        dzy := 2.0 * (zx * dzy + zy * dzx);
+        dzx := tmpD;
+      end;
+      ny := 2.0 * zx * zy + cy;
+      nx := zx * zx - zy * zy + cx;
+      zx := nx;
+      zy := ny;
+    end;
+  end;
+end;
+
+
 function EvalJuliaPerturbDEM(const PData: TPerturbData;
   dz0Re, dz0Im, pixelSize: double; const jcxVal, jcyVal: double;
   MaxIter: integer; out outShade, outSmooth: single): integer; inline;
@@ -2276,18 +2467,22 @@ procedure Mandelbrot4xPascal(const cx4: TDouble4; cy: double;
 const
   BAILOUT2 = 256.0;
 var
-  zx, zy, zx2, zy2, mag2: TDouble4;
-  ax, ay: double;
+  zx, zy, zx2, zy2, prevX, prevY, mag2: TDouble4;
+  dummyDzx, dummyDzy: double;
   active: array[0..3] of boolean;
   k, iter: integer;
   anyActive: boolean;
 begin
+  dummyDzx := 0.0;
+  dummyDzy := 0.0;
   for k := 0 to 3 do
   begin
     zx[k] := 0.0;
     zy[k] := 0.0;
     zx2[k] := 0.0;
     zy2[k] := 0.0;
+    prevX[k] := 0.0;
+    prevY[k] := 0.0;
     iters4[k] := 0;
     smooth4[k] := single(MaxIter);
     active[k] := True;
@@ -2303,27 +2498,21 @@ begin
         mag2[k] := zx2[k] + zy2[k];
         if mag2[k] < BAILOUT2 then
         begin
-          case FormulaType of
-            1: begin
-              ax := Abs(zx[k]);
-              ay := Abs(zy[k]);
-            end; // Burning Ship
-            2: begin
-              ax := zx[k];
-              ay := -zy[k];
-            end;          // Tricorn (Mandelbar)
-            else
-            begin
-              ax := zx[k];
-              ay := zy[k];
-            end;         // Mandelbrot
+          if StepFractalFormula(FormulaType, False, zx[k], zy[k],
+            prevX[k], prevY[k], dummyDzx, dummyDzy, cx4[k], cy, False) then
+          begin
+            Inc(iters4[k]);
+            smooth4[k] := ComputeSmoothIter(iters4[k], MaxIter,
+              zx[k] * zx[k] + zy[k] * zy[k]);
+            active[k] := False;
+          end
+          else
+          begin
+            zx2[k] := zx[k] * zx[k];
+            zy2[k] := zy[k] * zy[k];
+            Inc(iters4[k]);
+            anyActive := True;
           end;
-          zy[k] := 2.0 * ax * ay + cy;
-          zx[k] := ax * ax - ay * ay + cx4[k];
-          zx2[k] := zx[k] * zx[k];
-          zy2[k] := zy[k] * zy[k];
-          Inc(iters4[k]);
-          anyActive := True;
         end
         else
         begin
@@ -2490,10 +2679,11 @@ begin
   PData.MaxRefIter := n;
 end;
 
+
 function CalcMandelbrotIterations(const cxQD, cyQD: TQDouble;
   MaxIter: integer; FormulaType: integer = 0): integer;
 var
-  cx, cy, zx, zy, zx2, zy2, ax, ay: double;
+  cx, cy, zx, zy, prevX, prevY, dummyDzx, dummyDzy: double;
   cy2, dx, q: double;
   zxQD, zyQD, axQD, ayQD, zx2QD, zy2QD: TQDouble;
 begin
@@ -2511,7 +2701,7 @@ begin
       Exit(MaxIter);
   end;
 
-  if (Abs(cxQD.x1) > 0.0) or (Abs(cyQD.x1) > 0.0) then
+  if (FormulaType in [0..2]) and ((Abs(cxQD.x1) > 0.0) or (Abs(cyQD.x1) > 0.0)) then
   begin
     zxQD := QDFromDouble(0.0);
     zyQD := QDFromDouble(0.0);
@@ -2523,12 +2713,8 @@ begin
       case FormulaType of
         1:
         begin
-          if QDToDouble(zxQD) < 0.0 then axQD := QDNeg(zxQD)
-          else
-            axQD := zxQD;
-          if QDToDouble(zyQD) < 0.0 then ayQD := QDNeg(zyQD)
-          else
-            ayQD := zyQD;
+          if QDToDouble(zxQD) < 0.0 then axQD := QDNeg(zxQD) else axQD := zxQD;
+          if QDToDouble(zyQD) < 0.0 then ayQD := QDNeg(zyQD) else ayQD := zyQD;
         end;
         2:
         begin
@@ -2552,30 +2738,19 @@ begin
   begin
     zx := 0.0;
     zy := 0.0;
-    zx2 := 0.0;
-    zy2 := 0.0;
+    prevX := 0.0;
+    prevY := 0.0;
+    dummyDzx := 0.0;
+    dummyDzy := 0.0;
     Result := 0;
-    while (Result < MaxIter) and (zx2 + zy2 < 4.0) do
+    while (Result < MaxIter) and (zx * zx + zy * zy < 256.0) do
     begin
-      case FormulaType of
-        1: begin
-          ax := Abs(zx);
-          ay := Abs(zy);
-        end;
-        2: begin
-          ax := zx;
-          ay := -zy;
-        end;
-        else
-        begin
-          ax := zx;
-          ay := zy;
-        end;
+      if StepFractalFormula(FormulaType, False, zx, zy, prevX, prevY,
+        dummyDzx, dummyDzy, cx, cy, False) then
+      begin
+        Inc(Result);
+        Break;
       end;
-      zy := 2.0 * ax * ay + cy;
-      zx := ax * ax - ay * ay + cx;
-      zx2 := zx * zx;
-      zy2 := zy * zy;
       Inc(Result);
     end;
   end;
@@ -2584,11 +2759,11 @@ end;
 function CalcJuliaIterations(const zx0QD, zy0QD, cxQD, cyQD: TQDouble;
   MaxIter: integer; FormulaType: integer = 0): integer;
 var
-  zx, zy, cx, cy, ax, ay, tmp: double;
+  zx, zy, cx, cy, prevX, prevY, dummyDzx, dummyDzy: double;
   zxQD, zyQD, axQD, ayQD, zx2QD, zy2QD: TQDouble;
 begin
-  if (Abs(zx0QD.x1) > 0.0) or (Abs(zy0QD.x1) > 0.0) or (Abs(cxQD.x1) > 0.0) or
-    (Abs(cyQD.x1) > 0.0) then
+  if (FormulaType in [0..2]) and ((Abs(zx0QD.x1) > 0.0) or (Abs(zy0QD.x1) > 0.0) or
+    (Abs(cxQD.x1) > 0.0) or (Abs(cyQD.x1) > 0.0)) then
   begin
     zxQD := zx0QD;
     zyQD := zy0QD;
@@ -2600,12 +2775,8 @@ begin
       case FormulaType of
         1:
         begin
-          if QDToDouble(zxQD) < 0.0 then axQD := QDNeg(zxQD)
-          else
-            axQD := zxQD;
-          if QDToDouble(zyQD) < 0.0 then ayQD := QDNeg(zyQD)
-          else
-            ayQD := zyQD;
+          if QDToDouble(zxQD) < 0.0 then axQD := QDNeg(zxQD) else axQD := zxQD;
+          if QDToDouble(zyQD) < 0.0 then ayQD := QDNeg(zyQD) else ayQD := zyQD;
         end;
         2:
         begin
@@ -2631,27 +2802,19 @@ begin
     zy := QDToDouble(zy0QD);
     cx := QDToDouble(cxQD);
     cy := QDToDouble(cyQD);
+    prevX := 0.0;
+    prevY := 0.0;
+    dummyDzx := 0.0;
+    dummyDzy := 0.0;
     Result := 0;
-    while (zx * zx + zy * zy < 4.0) and (Result < MaxIter) do
+    while (zx * zx + zy * zy < 256.0) and (Result < MaxIter) do
     begin
-      case FormulaType of
-        1: begin
-          ax := Abs(zx);
-          ay := Abs(zy);
-        end;
-        2: begin
-          ax := zx;
-          ay := -zy;
-        end;
-        else
-        begin
-          ax := zx;
-          ay := zy;
-        end;
+      if StepFractalFormula(FormulaType, True, zx, zy, prevX, prevY,
+        dummyDzx, dummyDzy, cx, cy, False) then
+      begin
+        Inc(Result);
+        Break;
       end;
-      tmp := ax * ax - ay * ay + cx;
-      zy := 2.0 * ax * ay + cy;
-      zx := tmp;
       Inc(Result);
     end;
   end;
@@ -2995,6 +3158,7 @@ begin
 
     1: // Mandelbrot: Full Overview (1x)
     begin
+      Formula.ItemIndex := 0;
       RadioGroup1.ItemIndex := 0;
       JuliaSync := False;
       Edit1.Text := '250';
@@ -3002,6 +3166,7 @@ begin
     end;
     2: // Mandelbrot: Seahorse Valley
     begin
+      Formula.ItemIndex := 0;
       RadioGroup1.ItemIndex := 0;
       JuliaSync := False;
       Edit1.Text := '1200';
@@ -3016,6 +3181,7 @@ begin
     end;
     3: // Mandelbrot: Elephant Valley
     begin
+      Formula.ItemIndex := 0;
       RadioGroup1.ItemIndex := 0;
       JuliaSync := False;
       Edit1.Text := '1500';
@@ -3030,6 +3196,7 @@ begin
     end;
     4: // Mandelbrot: Double Spiral
     begin
+      Formula.ItemIndex := 0;
       RadioGroup1.ItemIndex := 0;
       JuliaSync := False;
       Edit1.Text := '2500';
@@ -3044,6 +3211,7 @@ begin
     end;
     5: // Mandelbrot: Scepter Valley (Triple Spiral)
     begin
+      Formula.ItemIndex := 0;
       RadioGroup1.ItemIndex := 0;
       JuliaSync := False;
       Edit1.Text := '1500';
@@ -3058,6 +3226,7 @@ begin
     end;
     6: // Mandelbrot: Antenna Mini-Mandelbrot
     begin
+      Formula.ItemIndex := 0;
       RadioGroup1.ItemIndex := 0;
       JuliaSync := False;
       Edit1.Text := '1200';
@@ -3072,6 +3241,7 @@ begin
     end;
     7: // Julia: Dendrite Filaments (try with DEMCheckBox enabled!)
     begin
+      Formula.ItemIndex := 0;
       RadioGroup1.ItemIndex := 1;
       JuliaSync := False;
       Edit1.Text := '800';
@@ -3083,6 +3253,7 @@ begin
     end;
     8: // Julia: Golden Dragon Spiral
     begin
+      Formula.ItemIndex := 0;
       RadioGroup1.ItemIndex := 1;
       JuliaSync := False;
       Edit1.Text := '1500';
@@ -3094,6 +3265,7 @@ begin
     end;
     9: // Julia: Douady's Rabbit
     begin
+      Formula.ItemIndex := 0;
       RadioGroup1.ItemIndex := 1;
       JuliaSync := False;
       Edit1.Text := '800';
@@ -3105,6 +3277,7 @@ begin
     end;
     10: // Julia: Siegel Disk Spiral
     begin
+      Formula.ItemIndex := 0;
       RadioGroup1.ItemIndex := 1;
       JuliaSync := False;
       Edit1.Text := '1200';
@@ -3114,9 +3287,125 @@ begin
       moveX := QDFromDouble(0.0);
       moveY := QDFromDouble(0.0);
     end;
+    11: // Burning Ship: Armada Spire
+    begin
+      Formula.ItemIndex := 1;
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '1200';
+      cxCenter := QDFromDouble(-1.755);
+      cyCenter := QDFromDouble(-0.03);
+      halfSpan := QDFromDouble(0.035);
+      cxminabs := QDSub(cxCenter, halfSpan);
+      cxmaxabs := QDAdd(cxCenter, halfSpan);
+      cyminabs := QDSub(cyCenter, halfSpan);
+      cymaxabs := QDAdd(cyCenter, halfSpan);
+      MZoom := 2.01 / 0.035;
+    end;
+    12: // Tricorn: Three-Horned Valley
+    begin
+      Formula.ItemIndex := 2;
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '1200';
+      cxCenter := QDFromDouble(0.365);
+      cyCenter := QDFromDouble(-0.632);
+      halfSpan := QDFromDouble(0.14);
+      cxminabs := QDSub(cxCenter, halfSpan);
+      cxmaxabs := QDAdd(cxCenter, halfSpan);
+      cyminabs := QDSub(cyCenter, halfSpan);
+      cymaxabs := QDAdd(cyCenter, halfSpan);
+      MZoom := 2.01 / 0.14;
+    end;    13: // Multibrot 3: Cubic Twin Spirals
+    begin
+      Formula.ItemIndex := 3;
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '1500';
+      cxCenter := QDFromDouble(0.0);
+      cyCenter := QDFromDouble(0.768);
+      halfSpan := QDFromDouble(0.04);
+      cxminabs := QDSub(cxCenter, halfSpan);
+      cxmaxabs := QDAdd(cxCenter, halfSpan);
+      cyminabs := QDSub(cyCenter, halfSpan);
+      cymaxabs := QDAdd(cyCenter, halfSpan);
+      MZoom := 2.01 / 0.04;
+    end;
+    14: // Celtic: Stained Glass Cathedral
+    begin
+      Formula.ItemIndex := 5;
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '1200';
+      cxCenter := QDFromDouble(-1.15);
+      cyCenter := QDFromDouble(0.24);
+      halfSpan := QDFromDouble(0.12);
+      cxminabs := QDSub(cxCenter, halfSpan);
+      cxmaxabs := QDAdd(cxCenter, halfSpan);
+      cyminabs := QDSub(cyCenter, halfSpan);
+      cymaxabs := QDAdd(cyCenter, halfSpan);
+      MZoom := 2.01 / 0.12;
+    end;
+    15: // Buffalo: Horned Filigree
+    begin
+      Formula.ItemIndex := 6;
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '1200';
+      cxCenter := QDFromDouble(-1.48);
+      cyCenter := QDFromDouble(-0.04);
+      halfSpan := QDFromDouble(0.08);
+      cxminabs := QDSub(cxCenter, halfSpan);
+      cxmaxabs := QDAdd(cxCenter, halfSpan);
+      cyminabs := QDSub(cyCenter, halfSpan);
+      cymaxabs := QDAdd(cyCenter, halfSpan);
+      MZoom := 2.01 / 0.08;
+    end;
+    16: // Phoenix: Feather Plumes (Classic Julia Phoenix p = -0.5, c = 0.5667)
+    begin
+      Formula.ItemIndex := 7;
+      RadioGroup1.ItemIndex := 1;
+      JuliaSync := False;
+      Edit1.Text := '1000';
+      UpdateDefaultParameters();
+      jcx := QDFromDouble(0.5667);
+      jcy := QDFromDouble(-0.5);
+      zoom := QDFromDouble(1.3);
+      moveX := QDFromDouble(0.0);
+      moveY := QDFromDouble(0.0);
+    end;
+    17: // Newton: 3-Root Kaleidoscope (Julia z^3 - 1 = 0)
+    begin
+      Formula.ItemIndex := 8;
+      RadioGroup1.ItemIndex := 1;
+      JuliaSync := False;
+      Edit1.Text := '400';
+      UpdateDefaultParameters();
+      jcx := QDFromDouble(0.0);
+      jcy := QDFromDouble(0.0);
+      zoom := QDFromDouble(1.0);
+      moveX := QDFromDouble(0.0);
+      moveY := QDFromDouble(0.0);
+    end;
+    18: // Magnet Type I: Magnetic Coral
+    begin
+      Formula.ItemIndex := 9;
+      RadioGroup1.ItemIndex := 0;
+      JuliaSync := False;
+      Edit1.Text := '1200';
+      cxCenter := QDFromDouble(1.65);
+      cyCenter := QDFromDouble(0.32);
+      halfSpan := QDFromDouble(0.45);
+      cxminabs := QDSub(cxCenter, halfSpan);
+      cxmaxabs := QDAdd(cxCenter, halfSpan);
+      cyminabs := QDSub(cyCenter, halfSpan);
+      cymaxabs := QDAdd(cyCenter, halfSpan);
+      MZoom := 2.01 / 0.45;
+    end;
   end;
 
 
+  MiniMapLastFormula := -1;
   cxmin := cxminabs;
   cxmax := cxmaxabs;
   cymin := cyminabs;
@@ -3365,6 +3654,7 @@ var
   pixelheight: double;
   zx, zy: double;
   zx2, zy2: double;
+  prevX, prevY: double;
   dzx, dzy, tmpD: double;
   shade, smoothVal: single;
   cx4: TDouble4;
@@ -3519,40 +3809,23 @@ begin
         begin
           zx := 0.0;
           zy := 0.0;
-          zx2 := 0.0;
-          zy2 := 0.0;
+          prevX := 0.0;
+          prevY := 0.0;
           dzx := 0.0;
           dzy := 0.0;
           iteration := 0;
-          while (iteration < maxiteration) and (zx2 + zy2 < BAILOUT2) do
+          while (iteration < maxiteration) and ((zx * zx + zy * zy) < BAILOUT2) do
           begin
-            case fMInitParam.FormulaType of
-              1: begin
-                ax := Abs(zx);
-                ay := Abs(zy);
-              end;
-              2: begin
-                ax := zx;
-                ay := -zy;
-              end;
-              else
-              begin
-                ax := zx;
-                ay := zy;
-              end;
-            end;
-            if Self.DEM then
+            if StepFractalFormula(fMInitParam.FormulaType, False,
+              zx, zy, prevX, prevY, dzx, dzy, cx, cy, Self.DEM) then
             begin
-              tmpD := 2.0 * (ax * dzx - ay * dzy) + 1.0;
-              dzy := 2.0 * (ax * dzy + ay * dzx);
-              dzx := tmpD;
+              Inc(iteration);
+              Break;
             end;
-            zy := 2.0 * ax * ay + cy;
-            zx := ax * ax - ay * ay + cx;
-            zx2 := zx * zx;
-            zy2 := zy * zy;
             Inc(iteration);
           end;
+          zx2 := zx * zx;
+          zy2 := zy * zy;
           if iteration < maxiteration then
           begin
             smoothVal := ComputeSmoothIter(iteration, maxiteration, zx2 + zy2);
@@ -3643,40 +3916,23 @@ begin
               begin
                 zx := 0.0;
                 zy := 0.0;
-                zx2 := 0.0;
-                zy2 := 0.0;
+                prevX := 0.0;
+                prevY := 0.0;
                 dzx := 0.0;
                 dzy := 0.0;
                 iteration := 0;
-                while (iteration < maxiteration) and (zx2 + zy2 < BAILOUT2) do
+                while (iteration < maxiteration) and ((zx * zx + zy * zy) < BAILOUT2) do
                 begin
-                  case fMInitParam.FormulaType of
-                    1: begin
-                      ax := Abs(zx);
-                      ay := Abs(zy);
-                    end;
-                    2: begin
-                      ax := zx;
-                      ay := -zy;
-                    end;
-                    else
-                    begin
-                      ax := zx;
-                      ay := zy;
-                    end;
-                  end;
-                  if Self.DEM then
+                  if StepFractalFormula(fMInitParam.FormulaType, False,
+                    zx, zy, prevX, prevY, dzx, dzy, subCx, subCy, Self.DEM) then
                   begin
-                    tmpD := 2.0 * (ax * dzx - ay * dzy) + 1.0;
-                    dzy := 2.0 * (ax * dzy + ay * dzx);
-                    dzx := tmpD;
+                    Inc(iteration);
+                    Break;
                   end;
-                  zy := 2.0 * ax * ay + subCy;
-                  zx := ax * ax - ay * ay + subCx;
-                  zx2 := zx * zx;
-                  zy2 := zy * zy;
                   Inc(iteration);
                 end;
+                zx2 := zx * zx;
+                zy2 := zy * zy;
                 if iteration < maxiteration then
                 begin
                   smoothVal := ComputeSmoothIter(iteration, maxiteration, zx2 + zy2);
@@ -3685,6 +3941,7 @@ begin
                       ComputeDEMShade(zx2 + zy2, dzx * dzx + dzy * dzy, pixelwidth);
                 end;
               end;
+
               if Self.SmoothColor then
                 curCol := LookupSmoothLUT(LUT, smoothVal, maxiteration)
               else
@@ -3949,6 +4206,7 @@ const
 
 var
   jzx, jzy, ax, ay, tmp: double;
+  prevX, prevY: double;
   dzx, dzy, tmpD: double;
   shade, smoothVal: single;
   cx, cy: double;
@@ -4027,38 +4285,22 @@ begin
 
         jzx := (x - halfFixmax) * invHalfZoomX + moveXVal;
         jzy := (y - halfFiymax) * invHalfZoomY + moveYVal;
+         prevX := 0.0;
+        prevY := 0.0;
         dzx := 1.0;
         dzy := 0.0;
         shade := 1.0;
         smoothVal := single(Self.jmaxiterations);
         i := 0;
 
-        while (jzx * jzx + jzy * jzy < BAILOUT2) and (i < Self.jmaxiterations) do
+        while ((jzx * jzx + jzy * jzy) < BAILOUT2) and (i < Self.jmaxiterations) do
         begin
-          case fJInitParam.FormulaType of
-            1: begin
-              ax := Abs(jzx);
-              ay := Abs(jzy);
-            end;
-            2: begin
-              ax := jzx;
-              ay := -jzy;
-            end;
-            else
-            begin
-              ax := jzx;
-              ay := jzy;
-            end;
-          end;
-          if Self.DEM then
+          if StepFractalFormula(fJInitParam.FormulaType, True,
+            jzx, jzy, prevX, prevY, dzx, dzy, cx, cy, Self.DEM) then
           begin
-            tmpD := 2.0 * (ax * dzx - ay * dzy);
-            dzy := 2.0 * (ax * dzy + ay * dzx);
-            dzx := tmpD;
+            Inc(i);
+            Break;
           end;
-          tmp := ax * ax - ay * ay + cx;
-          jzy := 2.0 * ax * ay + cy;
-          jzx := tmp;
           Inc(i);
         end;
 
@@ -4127,38 +4369,22 @@ begin
               jzx := ((x + ((2 * subIdx + 1) / 6.0)) - halfFixmax) *
                 invHalfZoomX + moveXVal;
               jzy := ((y + ((2 * k + 1) / 6.0)) - halfFiymax) * invHalfZoomY + moveYVal;
+              prevX := 0.0;
+              prevY := 0.0;
               dzx := 1.0;
               dzy := 0.0;
               shade := 1.0;
               smoothVal := single(Self.jmaxiterations);
               i := 0;
 
-              while (jzx * jzx + jzy * jzy < BAILOUT2) and (i < Self.jmaxiterations) do
+              while ((jzx * jzx + jzy * jzy) < BAILOUT2) and (i < Self.jmaxiterations) do
               begin
-                case fJInitParam.FormulaType of
-                  1: begin
-                    ax := Abs(jzx);
-                    ay := Abs(jzy);
-                  end;
-                  2: begin
-                    ax := jzx;
-                    ay := -jzy;
-                  end;
-                  else
-                  begin
-                    ax := jzx;
-                    ay := jzy;
-                  end;
-                end;
-                if Self.DEM then
+                if StepFractalFormula(fJInitParam.FormulaType, True,
+                  jzx, jzy, prevX, prevY, dzx, dzy, cx, cy, Self.DEM) then
                 begin
-                  tmpD := 2.0 * (ax * dzx - ay * dzy);
-                  dzy := 2.0 * (ax * dzy + ay * dzx);
-                  dzx := tmpD;
+                  Inc(i);
+                  Break;
                 end;
-                tmp := ax * ax - ay * ay + cx;
-                jzy := 2.0 * ax * ay + cy;
-                jzx := tmp;
                 Inc(i);
               end;
 
@@ -4904,11 +5130,19 @@ begin
   MandelbrotImage.Canvas.AutoRedraw := True;
   JuliaImage.Canvas.Brush.Color := clWhite;
   JuliaImage.Canvas.AutoRedraw := True;
+
   if Formula.Items.Count = 0 then
   begin
-    Formula.Items.Add('Mandelbrot');
+    Formula.Items.Add('Mandelbrot (z^2 + c)');
     Formula.Items.Add('Burning Ship');
     Formula.Items.Add('Tricorn (Mandelbar)');
+    Formula.Items.Add('Multibrot 3 (z^3 + c)');
+    Formula.Items.Add('Multibrot 4 (z^4 + c)');
+    Formula.Items.Add('Celtic');
+    Formula.Items.Add('Buffalo');
+    Formula.Items.Add('Phoenix');
+    Formula.Items.Add('Newton (z^3 - 1)');
+    Formula.Items.Add('Magnet Type I');
   end;
   Formula.Style := csDropDownList;
   Formula.ItemIndex := 0;
@@ -5348,8 +5582,14 @@ begin
   case Formula.ItemIndex of
     1: formulaTag := 'BurningShip';
     2: formulaTag := 'Tricorn';
-    else
-      formulaTag := 'Mandelbrot';
+    3: formulaTag := 'Multibrot3';
+    4: formulaTag := 'Multibrot4';
+    5: formulaTag := 'Celtic';
+    6: formulaTag := 'Buffalo';
+    7: formulaTag := 'Phoenix';
+    8: formulaTag := 'Newton3';
+    9: formulaTag := 'Magnet1';
+    else formulaTag := 'Mandelbrot';
   end;
 
   if DirChoice = mrYes then
@@ -6286,7 +6526,7 @@ begin
   begin
     curCx := QDInterp(cxminabs, cxmaxabs, X, MandelbrotImage.Width);
     curCy := QDInterp(cyminabs, cymaxabs, Y, MandelbrotImage.Height);
-    iterCount := CalcMandelbrotIterations(curCx, curCy, maxIter, Formula.ItemIndex);
+    iterCount := CalcMandelbrotIterations (curCx, curCy, maxIter, Formula.ItemIndex);
     if iterCount >= maxIter then
       divergence := 'none'
     else
@@ -6525,12 +6765,14 @@ begin
       begin
         JuliaSync := False;
         RadioGroup1.ItemIndex := 0;
+        MiniMapLastFormula := -1;
         UpdateInfo();
         PushZoomHistory;
         if MandelbrotDrawed then
         begin
           JuliaImage.Hide;
           MandelbrotImage.Show;
+          BitBtn2Click(nil); // Re-render Mandelbrot with current Formula.ItemIndex
         end
         else
           BitBtn2Click(nil);
@@ -7644,7 +7886,7 @@ const
   MINI_MAX_ITER = 120;
 var
   w, h, x, y, iter, fType: integer;
-  cx, cy, zx, zy, zx2, zy2, ax, ay, tmp, cy2, dx, q, stepX, stepY: double;
+  cx, cy, zx, zy, prevX, prevY, dummyDzx, dummyDzy, cy2, dx, q, stepX, stepY: double;
   jcxVal, jcyVal: double;
   LUT: TBGRPalette;
   rowPtr: PBGR;
@@ -7665,6 +7907,8 @@ begin
   isJulia := (RadioGroup1.ItemIndex = 1);
   jcxVal := QDToDouble(jcx);
   jcyVal := QDToDouble(jcy);
+  dummyDzx := 0.0;
+  dummyDzy := 0.0;
 
   LUT := BuildPaletteLUT(MINI_MAX_ITER, Form1.Pallette, PaletteTrackBar.Position,
     (DensityTrackBar.Max + DensityTrackBar.Min - DensityTrackBar.Position) / 10.0);
@@ -7688,31 +7932,17 @@ begin
         begin
           zx := cx;
           zy := cy;
-          zx2 := zx * zx;
-          zy2 := zy * zy;
+          prevX := 0.0;
+          prevY := 0.0;
           iter := 0;
-          while (iter < MINI_MAX_ITER) and ((zx2 + zy2) < 256.0) do
+          while (iter < MINI_MAX_ITER) and ((zx * zx + zy * zy) < 256.0) do
           begin
-            case fType of
-              1: begin
-                ax := Abs(zx);
-                ay := Abs(zy);
-              end;
-              2: begin
-                ax := zx;
-                ay := -zy;
-              end;
-              else
-              begin
-                ax := zx;
-                ay := zy;
-              end;
+            if StepFractalFormula(fType, True, zx, zy, prevX, prevY,
+              dummyDzx, dummyDzy, jcxVal, jcyVal, False) then
+            begin
+              Inc(iter);
+              Break;
             end;
-            tmp := ax * ax - ay * ay + jcxVal;
-            zy := 2.0 * ax * ay + jcyVal;
-            zx := tmp;
-            zx2 := zx * zx;
-            zy2 := zy * zy;
             Inc(iter);
           end;
         end
@@ -7739,30 +7969,17 @@ begin
           begin
             zx := 0.0;
             zy := 0.0;
-            zx2 := 0.0;
-            zy2 := 0.0;
+            prevX := 0.0;
+            prevY := 0.0;
             iter := 0;
-            while (iter < MINI_MAX_ITER) and ((zx2 + zy2) < 256.0) do
+            while (iter < MINI_MAX_ITER) and ((zx * zx + zy * zy) < 256.0) do
             begin
-              case fType of
-                1: begin
-                  ax := Abs(zx);
-                  ay := Abs(zy);
-                end;
-                2: begin
-                  ax := zx;
-                  ay := -zy;
-                end;
-                else
-                begin
-                  ax := zx;
-                  ay := zy;
-                end;
+              if StepFractalFormula(fType, False, zx, zy, prevX, prevY,
+                dummyDzx, dummyDzy, cx, cy, False) then
+              begin
+                Inc(iter);
+                Break;
               end;
-              zy := 2.0 * ax * ay + cy;
-              zx := ax * ax - ay * ay + cx;
-              zx2 := zx * zx;
-              zy2 := zy * zy;
               Inc(iter);
             end;
           end;
@@ -7770,7 +7987,7 @@ begin
 
         if iter < MINI_MAX_ITER then
         begin
-          smoothVal := ComputeSmoothIter(iter, MINI_MAX_ITER, zx2 + zy2);
+          smoothVal := ComputeSmoothIter(iter, MINI_MAX_ITER, zx * zx + zy * zy);
           rowPtr[x] := LookupSmoothLUT(LUT, smoothVal, MINI_MAX_ITER);
         end
         else

@@ -7,7 +7,7 @@ A high-performance, deep-zoom fractal explorer, high-resolution image renderer, 
 ## Table of Contents
 1. [Overview](#overview)
 2. [Mathematical & Rendering Architecture](#mathematical--rendering-architecture)
-3. [Supported Fractal Formulas & Modes](#supported-fractal-formulas--modes)
+3. [Supported Fractal Formulas & Built-In Presets](#supported-fractal-formulas--built-in-presets)
 4. [Coloring, Shading & Anti-Aliasing](#coloring-shading--anti-aliasing)
 5. [Interactive Navigation & UI Tools](#interactive-navigation--ui-tools)
 6. [Bookmarks, High-Res Images & Video Export](#bookmarks-high-res-images--video-export)
@@ -24,6 +24,7 @@ Standard 64-bit IEEE-754 floating-point (`double`) precision breaks down around 
 **Mandelbrot & Julia Fractal Explorer** solves this by combining:
 * **Software 256-bit Quad-Double (`TQDouble`) arithmetic** (~64 decimal digits of precision) for arbitrary-depth viewport coordinates and reference orbits.
 * **Perturbation Theory with 3rd-order Series Approximation** to evaluate millions of perturbed pixels using fast hardware `double` math on both **OpenCL GPUs** and **multi-core CPUs**.
+* **10 Escape-Time & Root-Finding Fractal Formulas** supported across both Mandelbrot parameter space and Julia dynamical space on CPU and GPU.
 * **Real-time interactive exploration** with mouse-wheel zoom-to-cursor, a draggable/toggleable dual-mode (Mandelbrot & Julia) overview mini-map, live palette cycling (`P`), auto-discovered `.fbm` bookmarks, RAM-aware ultra-high-resolution image export, and customizable FPS `.avi` / `.mkv` zoom and palette-cycle video generation with built-in FFmpeg discovery and one-click installation.
 
 ---
@@ -54,20 +55,27 @@ Standard 64-bit IEEE-754 floating-point (`double`) precision breaks down around 
 * Uses **Brent-style adaptive cycle detection** (`periodLimit` doubling up to `1024`) during deep Julia rendering to terminate trapped interior orbits early.
 ---
 
-## Supported Fractal Formulas & Modes
+## Supported Fractal Formulas & Built-In Presets
 
-Switch between **Mandelbrot** and **Julia** modes at any time, or choose from three escape-time formulas via the **Formula** selector:
+Switch between **Mandelbrot** and **Julia** modes at any time, or choose from **10 escape-time and root-finding formulas** via the **Formula** selector (executed identically across OpenCL GPUs, multi-threaded CPU, hover divergence, and the Mini-Map):
 
-| Formula | Recurrence Relation | Notes |
-| :--- | :--- | :--- |
-| **Mandelbrot** | $z_{n+1} = z_n^2 + c$ | Supports 256-bit perturbation, series skipping, cardioid rejection, and Julia correspondence |
-| **Burning Ship** | $z_{n+1} = (\vert\text{Re}(z_n)\vert + i\vert\text{Im}(z_n)\vert)^2 + c$ | Non-analytic absolute-value folding; produces ship and spire structures |
-| **Tricorn (Mandelbar)** | $z_{n+1} = \bar{z}_n^2 + c$ | Complex-conjugate recurrence; produces 3-fold symmetric horns |
+| # | Formula | Recurrence Relation | Visual Character |
+| :- | :--- | :--- | :--- |
+| **0** | **Mandelbrot** | $z_{n+1} = z_n^2 + c$ | Classic cardioid & bulbs; supports 256-bit perturbation & series skipping |
+| **1** | **Burning Ship** | $z_{n+1} = (\vert\text{Re}(z_n)\vert + i\vert\text{Im}(z_n)\vert)^2 + c$ | Non-analytic folding; asymmetric ships, masts, and spires |
+| **2** | **Tricorn (Mandelbar)** | $z_{n+1} = \bar{z}_n^2 + c$ | Complex-conjugate recurrence with 3-fold symmetric horns |
+| **3** | **Multibrot 3** | $z_{n+1} = z_n^3 + c$ | Cubic symmetry with double-cusp bulbs and analytical DEM support |
+| **4** | **Multibrot 4** | $z_{n+1} = z_n^4 + c$ | Quartic 3-fold rotational symmetry with analytical DEM support |
+| **5** | **Celtic** | $x_{n+1} = \vert x_n^2 - y_n^2\vert + c_x,\; y_{n+1} = 2x_n y_n + c_y$ | Stained-glass symmetry and gothic spire structures |
+| **6** | **Buffalo** | $x_{n+1} = \vert x_n^2 - y_n^2\vert + c_x,\; y_{n+1} = 2\vert x_n y_n\vert + c_y$ | Charging bison silhouette with delicate vertical filigree spires |
+| **7** | **Phoenix** | $z_{n+1} = z_n^2 + \text{Re}(c) + \text{Im}(c)\cdot z_{n-1}$ | Two-step memory recurrence producing feather-like plumes |
+| **8** | **Newton ($z^3 - 1$)** | $z_{n+1} = \frac{2z_n^3 + 1}{3z_n^2} + c_{\text{offset}}$ | Root-finding convergence basins forming kaleidoscopic stained glass |
+| **9** | **Magnet Type I** | $z_{n+1} = \left(\frac{z_n^2 + c - 1}{2z_n + c - 2}\right)^2$ | Renormalization lattice map with escape & attractor coral basins |
 
-### Built-In Location Presets (`PresetComboBox`)
-* **Mandelbrot Presets:** *Full Overview (1×)*, *Seahorse Valley*, *Elephant Valley*, *Double Spiral*, *Scepter Valley (Triple Spiral)*, *Antenna Mini-Mandelbrot*.
-* **Julia Presets:** *Dendrite Filaments*, *Golden Dragon Spiral*, *Douady's Rabbit*, *Siegel Disk Spiral*.
-* **Auto-Discovered Saved Bookmarks:** Any `.fbm` file found in the application directory at startup (or saved during a session) is automatically added to `PresetComboBox` with the prefix **`Saved <Filename>`**.
+### Built-In Famous Location Presets (`PresetComboBox`)
+* **Mandelbrot & Julia Classics (`1–10`):** *Full Overview (1×)*, *Seahorse Valley*, *Elephant Valley*, *Double Spiral*, *Scepter Valley (Triple Spiral)*, *Antenna Mini-Mandelbrot*, *Julia: Dendrite Filaments*, *Julia: Golden Dragon Spiral*, *Julia: Douady's Rabbit*, and *Julia: Siegel Disk Spiral*.
+* **Extended Formula Landmarks (`11–18`):** *Burning Ship: Armada Spire*, *Tricorn: Three-Horned Valley*, *Multibrot 3: Cubic Twin Spirals*, *Celtic: Stained Glass Cathedral*, *Buffalo: Horned Filigree*, *Phoenix: Feather Plumes (Julia)*, *Newton: 3-Root Kaleidoscope (Julia)*, and *Magnet Type I: Magnetic Coral*.
+* **Auto-Discovered Saved Bookmarks:** Any `.fbm` file found in the application directory at startup (or saved during a session) is automatically appended to `PresetComboBox` with the prefix **`Saved <Filename>`**.
 
 ---
 
@@ -93,7 +101,7 @@ Switch between **Mandelbrot** and **Julia** modes at any time, or choose from th
 * **Mouse-Wheel Zoom-to-Cursor:** Scrolling up or down over the fractal canvas zooms by `2×` per notch while keeping the exact complex point under your cursor anchored to the same screen pixel, displaying an instant stretched preview while the sharp frame renders.
 * **Aspect-Locked Box Zoom (`Shift + Left Drag`):** Draws a proportional selection rectangle matching the viewport aspect ratio and zooms cleanly into the selected region.
 * **Dual-Mode Overview Mini-Map (`MiniMapPaintBox`):**
-  * Automatically renders a `1×` reference overview of the active **Mandelbrot** set (in Mandelbrot mode) or the active **Julia** set $(j_{cx}, j_{cy})$ (in Julia mode), updating dynamically with your palette, phase, density, formula, and mode changes.
+  * Automatically renders a `1×` reference overview of the active **Mandelbrot** set (in Mandelbrot mode) or the active **Julia** set $(j_{cx}, j_{cy})$ (in Julia mode) using the currently selected formula, updating dynamically with palette, phase, density, formula, and mode changes.
   * Displays a **yellow viewport rectangle + green crosshair** in Mandelbrot mode, or a **yellow viewport rectangle + aqua pan crosshair** in Julia mode.
   * **Drag** anywhere inside the canvas to reposition the mini-map, **Left-Click** to jump/pan to that coordinate, **Right-Click** to launch the corresponding Julia set, or press **`M`** to show/hide it at any time.
 * **Live Hover Divergence Readout:** Moving the mouse across the canvas evaluates the exact escape iteration count under the cursor in real time.
@@ -154,8 +162,8 @@ Switch between **Mandelbrot** and **Julia** modes at any time, or choose from th
 ## Project Structure
 
 * **`Mandelbrot-Julia.lpr` / `.lpi`:** Lazarus project entry point and build configuration.
-* **`unit1.pas` / `unit1.lfm`:** Main application window, 256-bit `TQDouble` math library, perturbation & series approximation builders, multi-threaded CPU workers, palette LUTs & live cycling, DEM renderer, dual-mode interactive mini-map, `.fbm` bookmark I/O and auto-loader, `TSimpleAVIWriter`, `TFFmpegFinderThread`, and `TFFmpegDownloadThread`.
-* **`uOpenCLFractal.pas`:** Dynamic OpenCL 1.2+ loader, multi-GPU device enumerator, `fp64` (`double2` reference orbit) and `fp32` OpenCL C kernels, and compute-unit-weighted workload splitter.
+* **`unit1.pas` / `unit1.lfm`:** Main application window, 256-bit `TQDouble` math library, 10-formula CPU evaluators, perturbation & series approximation builders, multi-threaded CPU workers, palette LUTs & live cycling, DEM renderer, dual-mode interactive mini-map, `.fbm` bookmark I/O and auto-loader, `TSimpleAVIWriter`, `TFFmpegFinderThread`, and `TFFmpegDownloadThread`.
+* **`uOpenCLFractal.pas`:** Dynamic OpenCL 1.2+ loader, multi-GPU device enumerator, `fp64` (`double2` reference orbit) and `fp32` OpenCL C kernels supporting all 10 fractal formulas, and compute-unit-weighted workload splitter.
 * **`unit2.pas` / `unit2.lfm`:** Off-screen high-resolution render canvas used during multi-megapixel image exports.
 
 ---
